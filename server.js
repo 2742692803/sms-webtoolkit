@@ -132,17 +132,25 @@ setInterval(() => {
 /* ================================================================== */
 
 /**
- * 结构：{ devices: [ { serial, host, port, type, alias, addedAt } ] }
+ * 结构：{ devices: [ { serial, host, port, type, alias, useRoot, addedAt } ] }
  * - type=tcp  : 由用户输入 IP:端口 添加，持久化
  * - type=usb  : 通过 adb devices 发现的本地设备，不持久化
+ * - useRoot   : 是否用安卓端 su(root) 执行短信查询，TCP 设备持久化
  */
 let DEVICE_STORE = { devices: [] };
+
+// USB/本地设备（不持久化）的 root 偏好，进程内存态，重启后失效
+const rootPrefs = new Map();
 
 function loadDevices() {
   try {
     const d = JSON.parse(fs.readFileSync(DEVICES_FILE, 'utf8'));
     if (d && Array.isArray(d.devices)) {
-      DEVICE_STORE = { devices: d.devices.filter(v => v && v.serial) };
+      DEVICE_STORE = {
+        devices: d.devices
+          .filter(v => v && v.serial)
+          .map(v => ({ useRoot: false, ...v }))
+      };
     }
   } catch (e) {
     if (e.code !== 'ENOENT') console.warn(`[devices] 读取失败: ${e.message}`);
@@ -174,6 +182,25 @@ function isValidPort(p) {
 
 function findStored(serial) {
   return DEVICE_STORE.devices.find(d => d.serial === serial) || null;
+}
+
+/** 读取某设备的 root 偏好（TCP 持久化 / USB 内存态） */
+function deviceUseRoot(serial) {
+  const rec = findStored(serial);
+  if (rec) return rec.useRoot === true;
+  return rootPrefs.get(serial) === true;
+}
+
+/** 设置某设备的 root 偏好，返回是否已持久化 */
+function setDeviceUseRoot(serial, useRoot) {
+  const rec = findStored(serial);
+  if (rec) {
+    rec.useRoot = !!useRoot;
+    saveDevices();
+    return true;
+  }
+  rootPrefs.set(serial, !!useRoot);
+  return false;
 }
 
 /* ================================================================== */
@@ -331,12 +358,18 @@ function formatDate(ms) {
          `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
-function querySms(serial, where) {
+function querySms(serial, where, useRoot) {
   return new Promise((resolve, reject) => {
     // adb shell 会把多参数按空格重拼导致引号丢失，故整条命令拼成单字符串
     let cmd = 'content query --uri content://sms ' +
               '--projection _id:address:body:date:read:type';
     if (where) cmd += ` --where "${where}"`;
+
+    // 用 su -c 包裹：外层单引号，内层 where 已是双引号，互不冲突。
+    // su -c 在 Magisk / KernelSU 下均可用；设备未 root 时会报错。
+    if (useRoot) {
+      cmd = `su -c '${cmd}'`;
+    }
 
     let settled = false;
     const watchdog = setTimeout(() => {
@@ -355,6 +388,9 @@ function querySms(serial, where) {
           const msg = `${err.message}${stderr ? '\n' + stderr : ''}`;
           if (/device offline|not found|no devices/i.test(msg)) {
             return reject(new Error('设备不在线，请重新连接'));
+          }
+          if (useRoot && /su:|not found|permission denied|not permitted/i.test(msg)) {
+            return reject(new Error('设备未 root 或 su 不可用，请关闭 root 模式或检查设备'));
           }
           return reject(new Error(`adb 执行失败: ${msg}`));
         }
@@ -444,6 +480,7 @@ async function buildDeviceList(session) {
       type: d.type || 'tcp',
       host: d.host || '',
       port: d.port || '',
+      useRoot: d.useRoot === true,
       state,
       selected: session && session.device === d.serial
     });
@@ -460,6 +497,7 @@ async function buildDeviceList(session) {
       type: 'usb',
       host: '',
       port: '',
+      useRoot: rootPrefs.get(d.serial) === true,
       state: d.state,
       selected: session && session.device === d.serial
     });
@@ -643,8 +681,16 @@ const server = http.createServer(async (req, res) => {
       // 记录
       let rec = findStored(serial);
       if (!rec) {
-        rec = { serial, host, port, type: 'tcp', alias: '', addedAt: new Date().toISOString() };
+        rec = {
+          serial, host, port, type: 'tcp', alias: '',
+          useRoot: body.useRoot === true,          // 连接时是否启用 root
+          addedAt: new Date().toISOString()
+        };
         DEVICE_STORE.devices.push(rec);
+        saveDevices();
+      } else if (body.useRoot !== undefined) {
+        // 已有设备但本次连接携带了 root 开关
+        rec.useRoot = body.useRoot === true;
         saveDevices();
       }
 
@@ -716,6 +762,24 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
+    // 切换设备 root 模式
+    if (p === '/api/devices/root' && req.method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+
+      const serial = typeof body.serial === 'string' ? body.serial.trim() : '';
+      const useRoot = body.useRoot === true;
+      if (!serial) return sendJson(res, 400, { ok: false, error: '缺少设备序列号' });
+
+      const devices = await buildDeviceList(session);
+      const hit = devices.find(d => d.serial === serial);
+      if (!hit) return sendJson(res, 404, { ok: false, error: '设备不存在' });
+
+      const persisted = setDeviceUseRoot(serial, useRoot);
+      return sendJson(res, 200, { ok: true, serial, useRoot, persisted });
+    }
+
     /* ---------- 短信 ---------- */
 
     if (p === '/api/sms' && req.method === 'GET') {
@@ -733,7 +797,8 @@ const server = http.createServer(async (req, res) => {
       if (filter === 'inbox')  whereParts.push('type=1');
       const where = whereParts.length ? whereParts.join(' AND ') : null;
 
-      const output = await querySms(session.device, where);
+      const useRoot = deviceUseRoot(session.device);
+      const output = await querySms(session.device, where, useRoot);
       let raw = parseRows(output);
 
       if (keyword) {
@@ -755,7 +820,7 @@ const server = http.createServer(async (req, res) => {
 
       return sendJson(res, 200, {
         ok: true, count: items.length, limit,
-        device: session.device, items
+        device: session.device, useRoot, items
       });
     }
 
@@ -765,7 +830,10 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { ok: false, error: '请先选择设备' });
       }
       const model = await deviceModel(session.device);
-      return sendJson(res, 200, { ok: true, serial: session.device, model });
+      return sendJson(res, 200, {
+        ok: true, serial: session.device, model,
+        useRoot: deviceUseRoot(session.device)
+      });
     }
 
     // adb 诊断：报告 adb 的定位结果与各候选路径的实际状态
