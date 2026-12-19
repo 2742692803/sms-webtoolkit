@@ -1,12 +1,12 @@
-# SMS Viewer 模块说明
+# SMS WebToolkit 模块说明
 
 一个在 Android 手机本地运行的短信查看网页服务。基于 root 权限直接查询系统短信数据库，**不依赖 adb，不需要连接电脑**。
 
 ## 下载
 
-👉 **[Releases 发布页面下载](https://github.com/2742692803/sms-viewer/releases)**
+👉 **[Releases 发布页面下载](https://github.com/2742692803/sms-webtoolkit/releases)**
 
-最新版本：`sms-viewer-v1.0.0.zip`（约 17 KB）
+最新版本：`sms-webtoolkit-v1.0.0.zip`（约 17 KB）
 
 核对校验和：
 
@@ -14,12 +14,12 @@
 sha256: 9a4e747d86df23847611776c91410e28295175129f7f7e3eb8247cabf123c3d0
 ```
 
-> 另有 [PC 版](https://github.com/2742692803/sms-viewer)：在电脑上运行，用 adb 连接手机。
+> 另有 [PC 版](https://github.com/2742692803/sms-webtoolkit)：在电脑上运行，用 adb 连接手机。
 > 两者功能一致，按需选择。
 
 ## 安装
 
-1. 从发布页面下载 `sms-viewer-v1.0.0.zip`
+1. 从发布页面下载 `sms-webtoolkit-v1.0.0.zip`
 2. 打开 KernelSU / Magisk 管理器
 3. 「模块」→「从本地安装」→ 选择 zip
 4. 重启手机

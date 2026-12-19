@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ===================================================================
-#  SMS Viewer · 停止脚本
+#  SMS WebToolkit · 停止脚本
 # ===================================================================
 DATA_DIR=/data/adb/sms-viewer
 PIDFILE=$DATA_DIR/server.pid

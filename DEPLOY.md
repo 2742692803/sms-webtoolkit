@@ -1,6 +1,6 @@
 # 部署指南
 
-SMS Viewer 零依赖，无需 `npm install`，直接用 Node 运行即可。
+SMS WebToolkit 零依赖，无需 `npm install`，直接用 Node 运行即可。
 
 ---
 
@@ -9,11 +9,11 @@ SMS Viewer 零依赖，无需 `npm install`，直接用 Node 运行即可。
 | 版本 | 适合 | 下载 |
 |------|------|------|
 | **PC 版**（本仓库） | 电脑上跑，用 adb 连手机 | `git clone` 本仓库 |
-| **安卓模块版** | 手机上跑，需 root，**不需要电脑** | [**Releases 发布页面**](https://github.com/2742692803/sms-viewer/releases) |
+| **安卓模块版** | 手机上跑，需 root，**不需要电脑** | [**Releases 发布页面**](https://github.com/2742692803/sms-webtoolkit/releases) |
 
 ### 安卓模块版安装步骤
 
-1. 在 [Releases 页面](https://github.com/2742692803/sms-viewer/releases) 下载 `sms-viewer-v1.0.0.zip`
+1. 在 [Releases 页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 `sms-webtoolkit-v1.0.0.zip`
 2. KernelSU / Magisk 管理器 →「模块」→「从本地安装」→ 选择该 zip
 3. 重启手机
 
@@ -158,7 +158,7 @@ allow 192.168.0.0/16;
 deny all;
 
 # Basic Auth
-auth_basic "SMS Viewer";
+auth_basic "SMS WebToolkit";
 auth_basic_user_file /etc/nginx/.htpasswd-sms;
 ```
 

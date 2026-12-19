@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ===================================================================
-#  SMS Viewer · 开机自启
+#  SMS WebToolkit · 开机自启
 #  由 KernelSU/Magisk 在 late_start 阶段执行
 # ===================================================================
 MODDIR=${0%/*}
@@ -14,6 +14,6 @@ sleep 3
 LOG=/data/adb/sms-viewer/boot.log
 mkdir -p /data/adb/sms-viewer 2>/dev/null
 
-echo "[$(date '+%Y-%m-%d %H:%M:%S')] 开机启动 SMS Viewer" >> "$LOG" 2>/dev/null
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] 开机启动 SMS WebToolkit" >> "$LOG" 2>/dev/null
 
 sh "$MODDIR/bin/start.sh" >> "$LOG" 2>&1

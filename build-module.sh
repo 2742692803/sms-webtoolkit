@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ===================================================================
-#  SMS Viewer · 安卓模块打包脚本
+#  SMS WebToolkit · 安卓模块打包脚本
 #
 #  把 module/ 目录打成可被 Magisk / KernelSU 安装的 zip。
 #
@@ -33,7 +33,7 @@ VERSION=$(grep -E '^version=' "$MODULE_DIR/module.prop" | head -1 | cut -d= -f2 
 [[ -z "$VERSION" ]] && VERSION="v0.0.0"
 
 if [[ -z "$OUT" ]]; then
-  OUT="sms-viewer-${VERSION}.zip"
+  OUT="sms-webtoolkit-${VERSION}.zip"
 fi
 
 echo "==> 打包模块 ${VERSION}"

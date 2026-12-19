@@ -1,6 +1,6 @@
 'use strict';
 /**
- * SMS Viewer 后端
+ * SMS WebToolkit 后端
  * 通过 adb 的 content provider 查询 Android 设备短信，解析后以 JSON 返回。
  *
  * 流程：密码登录 → 选择/连接设备 → 查看短信
@@ -415,7 +415,7 @@ function deviceModel(serial) {
 // 内置的 SmsSender dex：在 root 进程里用 app_process 加载，
 // 通过 Parcel 直调 isms 服务发送短信，绕过厂商对 SmsManager 的 hook。
 const SMS_SENDER_DEX = path.join(WEB_ROOT, 'assets', 'SmsSender.dex');
-const REMOTE_DEX = '/data/local/tmp/sms-viewer-sender.dex';
+const REMOTE_DEX = '/data/local/tmp/sms-webtoolkit-sender.dex';
 
 /** shell 单引号安全转义：' -> '\''  */
 function shellQuote(s) {
@@ -1029,7 +1029,7 @@ if (PRESET_DEVICE) {
 
 server.listen(PORT, HOST, () => {
   console.log('─'.repeat(56));
-  console.log('SMS Viewer 已启动');
+  console.log('SMS WebToolkit 已启动');
   console.log(`  监听地址 : ${HOST}:${PORT}`);
   if (HOST === '0.0.0.0') {
     console.log(`  本机访问 : http://127.0.0.1:${PORT}`);

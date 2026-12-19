@@ -1,4 +1,4 @@
-# SMS Viewer · 短信查看器
+# SMS WebToolkit · 短信网页工具箱
 
 一个本地/局域网使用的 Android 短信工具。通过 `adb shell content query` 读取设备短信，浏览器页面实时展示；并支持 **root 静默发送**。支持多设备管理与远程设备（TCP）连接。
 
@@ -17,14 +17,14 @@
 
 | 版本 | 运行环境 | 是否需要电脑 | 下载 |
 |------|---------|-------------|------|
-| **PC 版**（本仓库） | 电脑 + Node.js | 需要 | `git clone` 或 [下载源码](https://github.com/2742692803/sms-viewer/archive/refs/heads/main.zip) |
-| **安卓模块版** | 手机（需 root） | **不需要** | 👉 [**发布页面下载**](https://github.com/2742692803/sms-viewer/releases) |
+| **PC 版**（本仓库） | 电脑 + Node.js | 需要 | `git clone` 或 [下载源码](https://github.com/2742692803/sms-webtoolkit/archive/refs/heads/main.zip) |
+| **安卓模块版** | 手机（需 root） | **不需要** | 👉 [**发布页面下载**](https://github.com/2742692803/sms-webtoolkit/releases) |
 
 ### 安卓模块版（Magisk / KernelSU）
 
 不想用电脑？直接在手机上跑。基于 root 权限读取短信，**不需要 adb、不需要连接电脑**。
 
-1. 前往 **[Releases 发布页面](https://github.com/2742692803/sms-viewer/releases)** 下载 `sms-viewer-v1.0.0.zip`
+1. 前往 **[Releases 发布页面](https://github.com/2742692803/sms-webtoolkit/releases)** 下载 `sms-webtoolkit-v1.0.0.zip`
 2. 打开 KernelSU / Magisk 管理器 →「模块」→「从本地安装」→ 选择该 zip
 3. 重启手机
 

@@ -1,10 +1,10 @@
 #!/system/bin/sh
 # ===================================================================
-#  SMS Viewer · KernelSU / Magisk 模块安装脚本
+#  SMS WebToolkit · KernelSU / Magisk 模块安装脚本
 # ===================================================================
 SKIPUNZIP=1
 
-ui_print "- 正在安装 SMS Viewer 模块"
+ui_print "- 正在安装 SMS WebToolkit 模块"
 
 # 目标目录
 MODPATH_REAL=${MODPATH:-/data/adb/modules/sms_viewer}
@@ -30,7 +30,7 @@ chmod 700 "$DATA_DIR/sessions" 2>/dev/null
 # 首次安装生成默认配置
 if [ ! -f "$DATA_DIR/config.conf" ]; then
   cat > "$DATA_DIR/config.conf" <<'EOF'
-# SMS Viewer 配置
+# SMS WebToolkit 配置
 # PORT: 监听端口
 PORT=8080
 # BIND_ALL: 1=局域网可访问  0=仅本机(127.0.0.1)
