@@ -124,6 +124,29 @@
   .badge.unread { background: #fef3c7; color: var(--warn); }
   td.addr .badge { background: var(--accent-soft); color: var(--accent); }
   .empty { padding: 48px; text-align: center; color: var(--muted); }
+
+  /* ---------- 发送短信区 ---------- */
+  .sendBox { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+             padding: 16px; margin: 0 0 14px; }
+  .sendBox h2 { font-size: 14px; margin-bottom: 12px; display: flex;
+                align-items: center; gap: 8px; }
+  .sendBox h2 .rootTag { font-size: 10px; padding: 2px 7px; border-radius: 4px;
+                         background: #fef3c7; color: #b45309; font-weight: 500; }
+  .sendRow { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+  .sendRow .f-number { flex: 1; min-width: 160px; }
+  .sendRow .f-text { flex: 2; min-width: 200px; }
+  .sendRow .f-btn { flex-shrink: 0; }
+  .sendRow label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  .sendRow input, .sendRow textarea { width: 100%; padding: 9px 11px;
+    border: 1px solid var(--border); border-radius: 8px; font-size: 14px;
+    font-family: inherit; outline: none; }
+  .sendRow input:focus, .sendRow textarea:focus { border-color: var(--accent); }
+  .sendRow textarea { resize: vertical; min-height: 40px; max-height: 120px; }
+  .sendMsg { font-size: 12px; margin-top: 8px; min-height: 16px; }
+  .sendMsg.err { color: var(--danger); }
+  .sendMsg.ok { color: var(--ok); }
+  .sendWarn { font-size: 11px; color: var(--muted); margin-top: 8px; }
+
   #error { display: none; background: #fef2f2; color: var(--danger); border: 1px solid #fecaca;
            border-radius: 8px; padding: 10px 14px; margin: 0 24px 12px; font-size: 13px;
            white-space: pre-wrap; }
@@ -258,6 +281,27 @@
 
   <div id="error"></div>
   <main>
+    <div class="sendBox">
+      <h2>📤 发送短信 <span class="rootTag">root 静默</span></h2>
+      <form id="sendForm" autocomplete="off">
+        <div class="sendRow">
+          <div class="f-number">
+            <label for="sendNumber">收件人</label>
+            <input id="sendNumber" type="text" placeholder="10086 或 +8613800000000">
+          </div>
+          <div class="f-text">
+            <label for="sendText">短信内容</label>
+            <textarea id="sendText" rows="1" placeholder="输入短信内容"></textarea>
+          </div>
+          <div class="f-btn">
+            <button type="submit" id="sendBtn">发送</button>
+          </div>
+        </div>
+        <div id="sendMsg" class="sendMsg"></div>
+        <div class="sendWarn">⚠️ 将真实发出短信，可能产生资费。需设备已 root（su 可用）且插有 SIM 卡。</div>
+      </form>
+    </div>
+
     <div class="summary" id="summary"></div>
     <div class="tableWrap">
       <table>
@@ -622,6 +666,45 @@ $('pwForm').addEventListener('submit', async (e) => {
     setTimeout(closePwModal, 1000);
   } catch (err) {
     fail(err.message || '网络错误');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ---------- 发送短信 ---------- */
+function setSendMsg(text, cls) {
+  const el = $('sendMsg');
+  el.textContent = text || '';
+  el.className = 'sendMsg' + (cls ? ' ' + cls : '');
+}
+
+$('sendForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const number = $('sendNumber').value.trim();
+  const text = $('sendText').value;
+  const btn = $('sendBtn');
+
+  if (!number) return setSendMsg('请填写收件人', 'err');
+  if (!text) return setSendMsg('请填写短信内容', 'err');
+  if (!confirm(`确认向 ${number} 发送短信？\n\n内容：${text.slice(0, 60)}${text.length > 60 ? '…' : ''}`)) {
+    return;
+  }
+
+  btn.disabled = true;
+  setSendMsg('正在发送…');
+  try {
+    const { data } = await api('/api/sms/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ number, text })
+    });
+    if (!data.ok) return setSendMsg(data.error || '发送失败', 'err');
+    setSendMsg(`✅ 已发送 → ${number}`, 'ok');
+    $('sendText').value = '';
+    // 发送后刷新列表，让已发短信出现在顶部（若有）
+    setTimeout(() => load(), 500);
+  } catch (err) {
+    setSendMsg(err.message || '网络错误', 'err');
   } finally {
     btn.disabled = false;
   }

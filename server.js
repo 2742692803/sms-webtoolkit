@@ -409,6 +409,79 @@ function deviceModel(serial) {
 }
 
 /* ================================================================== */
+/* 短信发送（root 静默）                                                */
+/* ================================================================== */
+
+// 内置的 SmsSender dex：在 root 进程里用 app_process 加载，
+// 通过 Parcel 直调 isms 服务发送短信，绕过厂商对 SmsManager 的 hook。
+const SMS_SENDER_DEX = path.join(WEB_ROOT, 'assets', 'SmsSender.dex');
+const REMOTE_DEX = '/data/local/tmp/sms-viewer-sender.dex';
+
+/** shell 单引号安全转义：' -> '\''  */
+function shellQuote(s) {
+  return "'" + String(s).replace(/'/g, "'\\''") + "'";
+}
+
+/** 推 dex 到设备（root 位置，需 su） */
+function pushDex(serial) {
+  return new Promise((resolve, reject) => {
+    if (!fs.existsSync(SMS_SENDER_DEX)) {
+      return reject(new Error('缺少内置 SmsSender.dex，请检查 assets 目录'));
+    }
+    const args = [];
+    if (serial) args.push('-s', serial);
+    args.push('push', SMS_SENDER_DEX, REMOTE_DEX);
+    execFile(resolveAdb(), args, { timeout: 15000 }, (err, stdout, stderr) => {
+      if (err) return reject(new Error(`推送 dex 失败: ${err.message}\n${stderr || ''}`));
+      resolve();
+    });
+  });
+}
+
+/**
+ * root 静默发送短信。
+ * 依赖设备已 root（su 可用）且为 root 进程能访问 isms 服务。
+ */
+function sendSmsRoot(serial, number, text) {
+  return new Promise(async (resolve, reject) => {
+    // 1) 推 dex
+    try { await pushDex(serial); }
+    catch (e) { return reject(e); }
+
+    // 2) 用 su 启动 app_process 加载 SmsSender，参数是 shell 转义后的号码与内容
+    const cmd = `app_process -Djava.class.path=${REMOTE_DEX} /system/bin ` +
+                `com.example.smsdemo.SmsSender ${shellQuote(number)} ${shellQuote(text)}`;
+
+    let settled = false;
+    const watchdog = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('发送超时（20 秒），请检查设备与 su 状态'));
+    }, 25000);
+    watchdog.unref();
+
+    adbShell(serial, `su -c ${shellQuote(cmd)}`, { timeout: 20000, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(watchdog);
+        if (err) {
+          const msg = `${err.message}${stderr ? '\n' + stderr : ''}`;
+          if (/not found|permission denied|su:/i.test(msg)) {
+            return reject(new Error('设备未 root 或 su 不可用，无法静默发送'));
+          }
+          return reject(new Error(`发送失败: ${msg}`));
+        }
+        const out = `${stdout || ''}${stderr || ''}`.trim();
+        if (/ERROR/i.test(out)) {
+          return reject(new Error(`发送失败: ${out}`));
+        }
+        resolve(out || 'OK');
+      });
+  });
+}
+
+/* ================================================================== */
 /* HTTP 工具                                                           */
 /* ================================================================== */
 
@@ -822,6 +895,40 @@ const server = http.createServer(async (req, res) => {
         ok: true, count: items.length, limit,
         device: session.device, useRoot, items
       });
+    }
+
+    // 发送短信（root 静默）
+    if (p === '/api/sms/send' && req.method === 'POST') {
+      if (!session.device) {
+        return sendJson(res, 400, { ok: false, error: '请先选择设备' });
+      }
+
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+
+      const number = typeof body.number === 'string' ? body.number.trim() : '';
+      const text = typeof body.text === 'string' ? body.text : '';
+
+      if (!number) return sendJson(res, 400, { ok: false, error: '请填写收件人' });
+      if (!text) return sendJson(res, 400, { ok: false, error: '请填写短信内容' });
+      // 号码格式：允许数字、+、-、空格，长度合理
+      if (!/^[0-9+\-\s]{5,25}$/.test(number)) {
+        return sendJson(res, 400, { ok: false, error: '收件人号码格式不正确' });
+      }
+      if (text.length > 500) {
+        return sendJson(res, 400, { ok: false, error: '短信内容过长（最多 500 字）' });
+      }
+
+      try {
+        const result = await sendSmsRoot(session.device, number, text);
+        console.log(`[sms] 已发送 -> ${number}（设备 ${session.device}）`);
+        return sendJson(res, 200, {
+          ok: true, device: session.device, number, result
+        });
+      } catch (e) {
+        return sendJson(res, 500, { ok: false, error: e.message });
+      }
     }
 
     // 当前设备信息

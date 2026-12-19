@@ -1,6 +1,15 @@
 # SMS Viewer · 短信查看器
 
-一个本地/局域网使用的 Android 短信查看工具。通过 `adb shell content query` 读取设备短信，无需 root，浏览器页面实时展示。支持多设备管理与远程设备（TCP）连接。
+一个本地/局域网使用的 Android 短信工具。通过 `adb shell content query` 读取设备短信，浏览器页面实时展示；并支持 **root 静默发送**。支持多设备管理与远程设备（TCP）连接。
+
+## 功能
+
+- **查看短信**：通过 `content://sms` 读取，无需 root（定制 ROM 受限时可切换 root 模式）
+- **发送短信**：主界面直接发送，采用 **root 静默方式**（su + `app_process` 直调 isms），绕过厂商对 `SmsManager` 的 hook
+- **多设备管理**：USB/模拟器 + TCP 远程设备，按会话切换
+- **root 模式开关**：查看与发送均可按需启用 root
+
+> 发送功能依赖设备已 root（su 可用）且插有有效 SIM 卡。核心发送类 `SmsSender` 已作为 dex 内置于 `assets/`，**无需在设备上安装 SmsDemo App**。
 
 ## 两个版本
 
@@ -158,8 +167,10 @@ ADB_DEVICE=192.168.1.50:5555 node server.js
 
 ```
 sms-viewer/
-├── server.js      # 后端：认证、设备管理、adb 查询
-├── index.html     # 前端：登录 / 连接设备 / 短信列表
+├── server.js      # 后端：认证、设备管理、adb 查询与 root 静默发送
+├── index.html     # 前端：登录 / 连接设备 / 短信列表 / 发送
+├── assets/
+│   └── SmsSender.dex  # 内置发送类（app_process 加载，root 直调 isms）
 ├── module/        # 安卓模块版源码（Magisk / KernelSU）
 │   ├── module.prop
 │   ├── customize.sh     # 模块安装脚本
