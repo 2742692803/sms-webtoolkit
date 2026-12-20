@@ -117,10 +117,14 @@
   tbody tr:hover { background: #fafbff; }
   td.id { color: var(--muted); font-size: 12px; white-space: nowrap; }
   td.addr { min-width: 130px; max-width: 180px; word-break: break-all; font-weight: 500; }
+  .addrNum { display: block; }
+  .addrBadges { display: block; white-space: nowrap; margin-top: 3px; }
+  .addrBadges .badge { margin-left: 0; margin-right: 4px; }
   td.body { min-width: 320px; max-width: 640px; word-break: break-all; line-height: 1.5; }
   td.time { white-space: nowrap; color: var(--muted); font-size: 13px; }
   .badge { display: inline-block; font-size: 11px; border-radius: 4px; padding: 1px 6px;
-           margin-left: 6px; vertical-align: middle; }
+           margin-left: 6px; vertical-align: middle;
+           white-space: nowrap; word-break: keep-all; }
   .badge.unread { background: #fef3c7; color: var(--warn); }
   .badge.count { background: #e5e7eb; color: var(--muted); }
   .badge.unreadCount { background: #fee2e2; color: var(--danger); font-weight: 600; }
@@ -227,7 +231,7 @@
     .col-id { display: none; }
 
     /* 窄屏取消最小宽度，避免表格被撑宽导致列错位 */
-    td.addr { min-width: 0; max-width: 96px; }
+    td.addr { min-width: 0; max-width: 110px; }
     td.body { min-width: 0; max-width: none; }
     thead th, tbody td { padding: 8px 8px; }
     table { font-size: 13px; }
@@ -849,7 +853,7 @@ function render(items) {
     tr.setAttribute('data-id', it.id);
     tr.innerHTML = `
       <td class="id col-id">${escapeHtml(it.id)}</td>
-      <td class="addr">${escapeHtml(it.address)}${tb}${cnt}</td>
+      <td class="addr"><span class="addrNum">${escapeHtml(it.address)}</span><span class="addrBadges">${tb}${cnt}</span></td>
       <td class="body">${escapeHtml(it.body)}${unread}</td>
       <td class="time">${escapeHtml(it.date)}</td>`;
     frag.appendChild(tr);
