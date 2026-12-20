@@ -21,12 +21,12 @@
 
 👉 **[Releases 发布页面下载](https://github.com/2742692803/sms-webtoolkit/releases)**
 
-最新版本：`sms-webtoolkit-v1.2.0.zip`（约 17 KB）
+最新版本：`sms-webtoolkit-v1.2.1.zip`（约 17 KB）
 
 核对校验和：
 
 ```
-sha256: 9588418a29b2d66541ff0486f21859c0fc6d1baa4b2b086b50d499c33bcdb0db
+sha256: 3a05be7c6b0c126a33b86a3eb5ce89b3854f7f4da70e9bc28d90f3e15af87812
 ```
 
 > 另有 [PC 版](https://github.com/2742692803/sms-webtoolkit)：在电脑上运行，用 adb 连接手机。
@@ -34,16 +34,12 @@ sha256: 9588418a29b2d66541ff0486f21859c0fc6d1baa4b2b086b50d499c33bcdb0db
 
 ## 安装
 
-> ⚠️ **重要：本版本模块 id 由 `sms_viewer` 改为 `sms_webtoolkit`，被视为全新模块。**
-> 如果你之前安装过旧版模块，**必须先卸载旧模块并重启手机**，再安装本版本。
-> 否则两个模块会同时监听 8080 端口导致冲突。
-> 卸载旧模块会清除其配置与登录状态，需重新设置密码。
+> 💡 安装脚本会自动检测并移除旧版模块（`sms_viewer`），无需手动卸载。旧配置也会自动迁移到新数据目录。
 
-1. **（如装过旧版）** 打开 KernelSU / Magisk → 模块 → 找到 `sms_viewer` → 卸载 → 重启手机
-2. 从发布页面下载 `sms-webtoolkit-v1.2.0.zip`
-3. 打开 KernelSU / Magisk 管理器
-4. 「模块」→「从本地安装」→ 选择 zip
-5. 重启手机
+1. 从发布页面下载 `sms-webtoolkit-v1.2.1.zip`
+2. 打开 KernelSU / Magisk 管理器
+3. 「模块」→「从本地安装」→ 选择 zip
+4. 重启手机
 
 ## 使用
 

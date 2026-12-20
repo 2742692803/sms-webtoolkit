@@ -9,6 +9,30 @@ ui_print "- 正在安装 SMS WebToolkit 模块"
 # 目标目录
 MODPATH_REAL=${MODPATH:-/data/adb/modules/sms_webtoolkit}
 
+# 自动卸载旧模块（id=sms_viewer）。
+# 旧 id 的模块目录若存在且仍启用，会与新模块同时占用 8080 端口。
+# 这里先把旧模块标记为移除，使管理器在下次重启时自动清理它。
+OLD_MOD=/data/adb/modules/sms_viewer
+if [ -d "$OLD_MOD" ]; then
+  ui_print "- 检测到旧模块 sms_viewer，自动移除"
+  rm -f "$OLD_MOD/disable" 2>/dev/null
+  touch "$OLD_MOD/remove" 2>/dev/null
+  # 若旧模块进程正在运行，先停掉，避免端口冲突持续到重启
+  if [ -f "$OLD_MOD/bin/stop.sh" ]; then
+    sh "$OLD_MOD/bin/stop.sh" >/dev/null 2>&1
+  fi
+  ui_print "- 旧模块已标记移除，重启后生效"
+fi
+
+# 兼容旧数据目录：若存在旧的 /data/adb/sms-viewer 且新目录为空，迁移过来
+OLD_DATA=/data/adb/sms-viewer
+NEW_DATA=/data/adb/sms-webtoolkit
+if [ -d "$OLD_DATA" ] && [ ! -f "$NEW_DATA/config.conf" ]; then
+  ui_print "- 迁移旧配置到新数据目录"
+  mkdir -p "$NEW_DATA" 2>/dev/null
+  cp -a "$OLD_DATA/." "$NEW_DATA/" 2>/dev/null
+fi
+
 ui_print "- 解压模块文件"
 unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2
 
