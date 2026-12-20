@@ -162,6 +162,43 @@
   .modalActions { display: flex; gap: 10px; margin-top: 20px; }
   .modalActions button { flex: 1; }
 
+  /* ---------- 短信详情弹窗 ---------- */
+  .detailMask { z-index: 60; }
+  .detailModal { max-width: 560px; max-height: 88vh; display: flex; flex-direction: column; }
+  .detailHead { display: flex; align-items: flex-start; gap: 10px;
+                padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+  .detailHead .dTitle { flex: 1; min-width: 0; }
+  .detailHead .dTitle h2 { margin: 0 0 6px; font-size: 17px; }
+  .detailHead .dSub { font-size: 12px; color: var(--muted); display: flex;
+                      gap: 10px; flex-wrap: wrap; }
+  .detailClose { background: none; border: none; font-size: 22px; color: var(--muted);
+                 cursor: pointer; padding: 0 4px; line-height: 1; }
+  .detailClose:hover { color: var(--text); }
+
+  .detailBody { padding: 16px 0; overflow-y: auto; flex: 1; min-height: 60px; }
+  .detailFullText { white-space: pre-wrap; word-break: break-word; line-height: 1.7;
+                    font-size: 15px; background: #fafafc; border: 1px solid var(--border);
+                    border-radius: 10px; padding: 14px; }
+  .detailMeta { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px;
+                margin-top: 14px; font-size: 12px; }
+  .detailMeta dt { color: var(--muted); }
+  .detailMeta dd { margin: 0; word-break: break-all; font-family: ui-monospace, Menlo, Consolas, monospace; }
+
+  .replyBox { border-top: 1px solid var(--border); padding-top: 16px; }
+  .replyBox h3 { font-size: 14px; margin-bottom: 10px; }
+  .replyTo { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .replyBox textarea { width: 100%; box-sizing: border-box; padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 8px; font-size: 14px;
+    font-family: inherit; resize: vertical; min-height: 72px; outline: none; }
+  .replyBox textarea:focus { border-color: var(--accent); }
+  .replyActions { display: flex; gap: 10px; margin-top: 10px; align-items: center; }
+  .replyActions .replyMsg { flex: 1; font-size: 12px; }
+  .replyActions .replyMsg.err { color: var(--danger); }
+  .replyActions .replyMsg.ok { color: var(--ok); }
+
+  tbody tr { cursor: pointer; }
+  tbody tr:hover td.body { color: var(--accent); }
+
   @media (max-width: 640px) {
     header, .controls { padding-left: 12px; padding-right: 12px; }
     main { padding: 0 8px 30px; }
@@ -338,6 +375,43 @@
         <button type="submit" id="pwSubmit">确认修改</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- ==================== 短信详情弹窗 ==================== -->
+<div id="detailModal" class="modalMask detailMask hidden">
+  <div class="modal detailModal">
+    <div class="detailHead">
+      <div class="dTitle">
+        <h2 id="dAddr">—</h2>
+        <div class="dSub">
+          <span id="dType">—</span>
+          <span id="dTime">—</span>
+          <span id="dRead">—</span>
+        </div>
+      </div>
+      <button type="button" id="detailClose" class="detailClose" title="关闭">×</button>
+    </div>
+
+    <div class="detailBody">
+      <div class="detailFullText" id="dFullText"></div>
+      <dl class="detailMeta">
+        <dt>数据库 ID</dt><dd id="dId">—</dd>
+        <dt>时间戳</dt><dd id="dDateMs">—</dd>
+        <dt>类型</dt><dd id="dTypeCode">—</dd>
+        <dt>已读</dt><dd id="dReadCode">—</dd>
+      </dl>
+    </div>
+
+    <div class="replyBox">
+      <h3>↩️ 回复</h3>
+      <div class="replyTo">收件人：<span id="replyTo">—</span></div>
+      <textarea id="replyText" placeholder="输入回复内容…"></textarea>
+      <div class="replyActions">
+        <span id="replyMsg" class="replyMsg"></span>
+        <button type="button" id="replyBtn">发送回复</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -719,7 +793,10 @@ function showError(m) {
   else el.style.display = 'none';
 }
 
+let currentItems = [];   // 当前列表数据，供点击详情时按 id 查找
+
 function render(items) {
+  currentItems = items;
   tbody.innerHTML = '';
   if (!items.length) {
     tbody.innerHTML = '<tr><td colspan="4"><div class="empty">📭 没有匹配的短信</div></td></tr>';
@@ -731,6 +808,8 @@ function render(items) {
     const tb = it.type === '1' ? '<span class="badge">收件</span>'
              : it.type === '2' ? '<span class="badge">已发</span>' : '';
     const tr = document.createElement('tr');
+    tr.className = 'smsRow';
+    tr.setAttribute('data-id', it.id);
     tr.innerHTML = `
       <td class="id">${escapeHtml(it.id)}</td>
       <td class="addr">${escapeHtml(it.address)}${tb}</td>
@@ -740,6 +819,83 @@ function render(items) {
   });
   tbody.appendChild(frag);
 }
+
+/* ---------- 短信详情与回复 ---------- */
+let detailItem = null;
+
+function openDetail(id) {
+  const it = currentItems.find(x => String(x.id) === String(id));
+  if (!it) return;
+  detailItem = it;
+
+  $('dAddr').textContent = it.address || '(未知号码)';
+  $('dType').textContent = it.type === '1' ? '📥 收件' : it.type === '2' ? '📤 已发' : `类型 ${it.type || '?'}`;
+  $('dTime').textContent = it.date || '';
+  $('dRead').textContent = it.read === 0 ? '未读' : '已读';
+  $('dFullText').textContent = it.body || '';   // textContent 保留原文换行，不解析 HTML
+  $('dId').textContent = it.id || '';
+  $('dDateMs').textContent = it.dateMs ? String(it.dateMs) : '';
+  $('dTypeCode').textContent = it.type || '';
+  $('dReadCode').textContent = it.read === 0 ? '0 (未读)' : '1 (已读)';
+
+  $('replyTo').textContent = it.address || '';
+  $('replyText').value = '';
+  setReplyMsg('');
+  $('detailModal').classList.remove('hidden');
+  setTimeout(() => $('replyText').focus(), 60);
+}
+
+function closeDetail() {
+  $('detailModal').classList.add('hidden');
+  detailItem = null;
+}
+
+function setReplyMsg(text, cls) {
+  const el = $('replyMsg');
+  el.textContent = text || '';
+  el.className = 'replyMsg' + (cls ? ' ' + cls : '');
+}
+
+// 点击列表行打开详情
+tbody.addEventListener('click', (e) => {
+  const tr = e.target.closest('tr.smsRow');
+  if (tr) openDetail(tr.getAttribute('data-id'));
+});
+
+$('detailClose').addEventListener('click', closeDetail);
+$('detailModal').addEventListener('click', (e) => {
+  if (e.target === $('detailModal')) closeDetail();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('detailModal').classList.contains('hidden')) closeDetail();
+});
+
+$('replyBtn').addEventListener('click', async () => {
+  if (!detailItem) return;
+  const number = (detailItem.address || '').trim();
+  const text = $('replyText').value;
+  if (!number) return setReplyMsg('该短信没有可回复的地址', 'err');
+  if (!text) return setReplyMsg('请输入回复内容', 'err');
+  if (!confirm(`确认回复 ${number}？\n\n内容：${text.slice(0, 60)}${text.length > 60 ? '…' : ''}`)) return;
+
+  $('replyBtn').disabled = true;
+  setReplyMsg('发送中…');
+  try {
+    const { data } = await api('/api/sms/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ number, text })
+    });
+    if (!data.ok) return setReplyMsg(data.error || '发送失败', 'err');
+    setReplyMsg('✅ 已发送', 'ok');
+    $('replyText').value = '';
+    setTimeout(() => { closeDetail(); load(); }, 800);
+  } catch (err) {
+    setReplyMsg(err.message || '网络错误', 'err');
+  } finally {
+    $('replyBtn').disabled = false;
+  }
+});
 
 async function load() {
   const keyword = $('keyword').value.trim();
