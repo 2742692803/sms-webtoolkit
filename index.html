@@ -122,6 +122,8 @@
   .badge { display: inline-block; font-size: 11px; border-radius: 4px; padding: 1px 6px;
            margin-left: 6px; vertical-align: middle; }
   .badge.unread { background: #fef3c7; color: var(--warn); }
+  .badge.count { background: #e5e7eb; color: var(--muted); }
+  .badge.unreadCount { background: #fee2e2; color: var(--danger); font-weight: 600; }
   td.addr .badge { background: var(--accent-soft); color: var(--accent); }
   .empty { padding: 48px; text-align: center; color: var(--muted); }
 
@@ -814,7 +816,11 @@ function render(items) {
   }
   const frag = document.createDocumentFragment();
   items.forEach(it => {
-    const unread = it.read === 0 ? '<span class="badge unread">未读</span>' : '';
+    // 会话徽章：消息总数、未读数
+    const cnt = it.count > 1 ? `<span class="badge count">${it.count} 条</span>` : '';
+    const unread = it.unread > 0
+      ? `<span class="badge unreadCount">${it.unread} 未读</span>`
+      : '';
     const tb = it.type === '1' ? '<span class="badge">收件</span>'
              : it.type === '2' ? '<span class="badge">已发</span>' : '';
     const tr = document.createElement('tr');
@@ -822,7 +828,7 @@ function render(items) {
     tr.setAttribute('data-id', it.id);
     tr.innerHTML = `
       <td class="id">${escapeHtml(it.id)}</td>
-      <td class="addr">${escapeHtml(it.address)}${tb}</td>
+      <td class="addr">${escapeHtml(it.address)}${tb}${cnt}</td>
       <td class="body">${escapeHtml(it.body)}${unread}</td>
       <td class="time">${escapeHtml(it.date)}</td>`;
     frag.appendChild(tr);
@@ -988,7 +994,7 @@ async function load() {
     if (!data.ok) throw new Error(data.error || '查询失败');
     render(data.items);
     $('summary').textContent =
-      `共返回 ${data.count} 条短信${keyword ? `（关键词：${keyword}）` : ''}` +
+      `共 ${data.count} 个会话${keyword ? `（关键词：${keyword}）` : ''}` +
       `${filter !== 'all' ? `（筛选：${filter}）` : ''} · 设备：${data.device}`;
     setStatus(`✅ 查询成功 · ${data.count} 条`, 'ok');
   } catch (e) {

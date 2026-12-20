@@ -865,31 +865,56 @@ const server = http.createServer(async (req, res) => {
       const keyword = (url.searchParams.get('keyword') || '').trim();
       const filter = url.searchParams.get('filter') || 'all';
 
-      const whereParts = [];
-      if (filter === 'unread') whereParts.push('read=0');
-      if (filter === 'inbox')  whereParts.push('type=1');
-      const where = whereParts.length ? whereParts.join(' AND ') : null;
-
       const useRoot = deviceUseRoot(session.device);
-      const output = await querySms(session.device, where, useRoot);
-      let raw = parseRows(output);
+      // 查全量后在 Node 侧按号码合并成会话列表。
+      // 不在 SQL 层用 where 筛选，是为了让「未读/收件箱/关键词」筛的是
+      // 哪些会话显示，而每个会话仍显示自己最新的一条（不是被筛中的那条）。
+      const output = await querySms(session.device, null, useRoot);
+      const raw = parseRows(output);
 
-      if (keyword) {
-        const kw = keyword.toLowerCase();
-        raw = raw.filter(r => (r.body || '').toLowerCase().includes(kw) ||
-                              (r.address || '').toLowerCase().includes(kw));
+      // 按地址分组
+      const groups = new Map();
+      for (const r of raw) {
+        const addr = r.address || '';
+        if (!groups.has(addr)) groups.set(addr, []);
+        groups.get(addr).push(r);
       }
 
-      raw = raw.slice(0, limit);
-      const items = raw.map(r => ({
-        id: r._id,
-        address: r.address || '',
-        body: r.body || '',
-        date: formatDate(r.date),
-        dateMs: r.date ? Number(r.date) : 0,
-        read: r.read === '0' ? 0 : 1,
-        type: r.type
-      }));
+      const kw = keyword.toLowerCase();
+      const convs = [];
+      for (const [address, msgs] of groups) {
+        // 组内按时间正序，最后一条即最新
+        msgs.sort((a, b) => (Number(a.date) || 0) - (Number(b.date) || 0));
+        const latest = msgs[msgs.length - 1];
+        const unread = msgs.reduce((n, m) => n + (m.read === '0' ? 1 : 0), 0);
+        const hasInbox = msgs.some(m => m.type === '1');
+
+        // 筛选作用于「会话」
+        if (filter === 'unread' && unread === 0) continue;
+        if (filter === 'inbox' && !hasInbox) continue;
+        if (kw) {
+          const hit = msgs.some(m =>
+            (m.body || '').toLowerCase().includes(kw) ||
+            (m.address || '').toLowerCase().includes(kw));
+          if (!hit) continue;
+        }
+
+        convs.push({
+          id: latest._id,
+          address,
+          body: latest.body || '',
+          date: formatDate(latest.date),
+          dateMs: latest.date ? Number(latest.date) : 0,
+          read: latest.read === '0' ? 0 : 1,
+          type: latest.type,
+          count: msgs.length,
+          unread
+        });
+      }
+
+      // 会话按最新时间倒序（最新会话在顶部）
+      convs.sort((a, b) => b.dateMs - a.dateMs);
+      const items = convs.slice(0, limit);
 
       return sendJson(res, 200, {
         ok: true, count: items.length, limit,
