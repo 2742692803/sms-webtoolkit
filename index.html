@@ -222,7 +222,26 @@
     header, .controls { padding-left: 12px; padding-right: 12px; }
     main { padding: 0 8px 30px; }
     .card { padding: 24px; }
-    td.id { display: none; }
+
+    /* 表头与内容的 ID 列一起隐藏，避免表头 4 列 / 内容 3 列错位 */
+    .col-id { display: none; }
+
+    /* 窄屏取消最小宽度，避免表格被撑宽导致列错位 */
+    td.addr { min-width: 0; max-width: 96px; }
+    td.body { min-width: 0; max-width: none; }
+    thead th, tbody td { padding: 8px 8px; }
+    table { font-size: 13px; }
+    /* 时间列只显示到分钟，避免长日期撑宽 */
+    td.time { font-size: 11px; max-width: 80px; }
+
+    /* 发送区在窄屏改为纵向堆叠 */
+    .sendRow .f-number, .sendRow .f-text, .sendRow .f-btn { flex: 1 1 100%; }
+    .sendRow textarea { min-height: 60px; }
+
+    /* 详情弹窗窄屏适配 */
+    .detailModal { max-height: 92vh; }
+    .detailBody { margin: 0 -20px; padding-left: 14px; padding-right: 14px; }
+    .bubble { max-width: 88%; }
   }
 </style>
 </head>
@@ -362,7 +381,7 @@
     <div class="tableWrap">
       <table>
         <thead>
-          <tr><th>ID</th><th>发件人</th><th>短信内容</th><th>时间</th></tr>
+          <tr><th class="col-id">ID</th><th>发件人</th><th>短信内容</th><th>时间</th></tr>
         </thead>
         <tbody id="tbody"></tbody>
       </table>
@@ -811,7 +830,9 @@ function render(items) {
   currentItems = items;
   tbody.innerHTML = '';
   if (!items.length) {
-    tbody.innerHTML = '<tr><td colspan="4"><div class="empty">📭 没有匹配的短信</div></td></tr>';
+    // 窄屏时 ID 列被隐藏，空状态实际占 3 列
+    const cols = window.matchMedia('(max-width: 640px)').matches ? 3 : 4;
+    tbody.innerHTML = `<tr><td colspan="${cols}"><div class="empty">📭 没有匹配的短信</div></td></tr>`;
     return;
   }
   const frag = document.createDocumentFragment();
@@ -827,7 +848,7 @@ function render(items) {
     tr.className = 'smsRow';
     tr.setAttribute('data-id', it.id);
     tr.innerHTML = `
-      <td class="id">${escapeHtml(it.id)}</td>
+      <td class="id col-id">${escapeHtml(it.id)}</td>
       <td class="addr">${escapeHtml(it.address)}${tb}${cnt}</td>
       <td class="body">${escapeHtml(it.body)}${unread}</td>
       <td class="time">${escapeHtml(it.date)}</td>`;
