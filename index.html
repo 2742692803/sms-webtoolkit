@@ -122,6 +122,7 @@
   .addrBadges .badge { margin-left: 0; margin-right: 4px; }
   td.body { min-width: 320px; max-width: 640px; word-break: break-all; line-height: 1.5; }
   td.time { white-space: nowrap; color: var(--muted); font-size: 13px; }
+  .tDate, .tTime { display: inline; }
   .badge { display: inline-block; font-size: 11px; border-radius: 4px; padding: 1px 6px;
            margin-left: 6px; vertical-align: middle;
            white-space: nowrap; word-break: keep-all; }
@@ -235,8 +236,10 @@
     td.body { min-width: 0; max-width: none; }
     thead th, tbody td { padding: 8px 8px; }
     table { font-size: 13px; }
-    /* 时间列只显示到分钟，避免长日期撑宽 */
-    td.time { font-size: 11px; max-width: 80px; }
+    /* 时间列窄屏拆成两行：日期一行、时分一行，不再撑宽表格 */
+    td.time { font-size: 11px; max-width: 76px; white-space: normal; }
+    .tDate, .tTime { display: block; }
+    .tTime { opacity: .75; }
 
     /* 发送区在窄屏改为纵向堆叠 */
     .sendRow .f-number, .sendRow .f-text, .sendRow .f-btn { flex: 1 1 100%; }
@@ -830,6 +833,19 @@ function showError(m) {
 
 let currentItems = [];   // 当前列表数据，供点击详情时按 id 查找
 
+/** 时间单元格：拆成「日期 / 时分」两段，窄屏由 CSS 换行 */
+function formatTimeCell(dateStr) {
+  const s = String(dateStr || '');
+  const parts = s.split(' ');
+  if (parts.length === 2) {
+    // 去掉秒，缩短显示
+    const hm = parts[1].slice(0, 5);
+    return `<span class="tDate">${escapeHtml(parts[0])}</span>` +
+           `<span class="tTime">${escapeHtml(hm)}</span>`;
+  }
+  return `<span class="tDate">${escapeHtml(s)}</span>`;
+}
+
 function render(items) {
   currentItems = items;
   tbody.innerHTML = '';
@@ -855,7 +871,7 @@ function render(items) {
       <td class="id col-id">${escapeHtml(it.id)}</td>
       <td class="addr"><span class="addrNum">${escapeHtml(it.address)}</span><span class="addrBadges">${tb}${cnt}</span></td>
       <td class="body">${escapeHtml(it.body)}${unread}</td>
-      <td class="time">${escapeHtml(it.date)}</td>`;
+      <td class="time">${formatTimeCell(it.date)}</td>`;
     frag.appendChild(tr);
   });
   tbody.appendChild(frag);
