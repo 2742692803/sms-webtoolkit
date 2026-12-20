@@ -1,17 +1,26 @@
 # SMS WebToolkit 模块说明
 
-一个在 Android 手机本地运行的短信查看网页服务。基于 root 权限直接查询系统短信数据库，**不依赖 adb，不需要连接电脑**。
+一个在 Android 手机本地运行的短信收发网页服务。基于 root 权限直接查询系统短信数据库，**不依赖 adb，不需要连接电脑**。
+
+功能与 PC 版一致：
+
+- **会话列表**：同一号码的短信合并为一条，显示最新消息与消息数
+- **会话视图**：点击号码查看完整对话（时间线气泡），可展开单条详情
+- **快捷回复**：会话内直接回复，用 root 静默发送（无需 SEND_SMS 权限）
+- **多端适配**：手机浏览器表格布局已优化
+
+> 发送功能需要设备已 root（su 可用）且插有有效 SIM 卡。核心发送类 `SmsSender.dex` 已内置，**无需安装任何 App**。
 
 ## 下载
 
 👉 **[Releases 发布页面下载](https://github.com/2742692803/sms-webtoolkit/releases)**
 
-最新版本：`sms-webtoolkit-v1.0.0.zip`（约 17 KB）
+最新版本：`sms-webtoolkit-v1.1.0.zip`（约 17 KB）
 
 核对校验和：
 
 ```
-sha256: 454985afadd29a947bdf27d8dbc079264a6edb692fc75850669e5cb9b4a67cfc
+sha256: 59eade73716a0915ec3051efae358b90bb9000f97ac803b183f384df5cd4d143
 ```
 
 > 另有 [PC 版](https://github.com/2742692803/sms-webtoolkit)：在电脑上运行，用 adb 连接手机。
@@ -19,7 +28,7 @@ sha256: 454985afadd29a947bdf27d8dbc079264a6edb692fc75850669e5cb9b4a67cfc
 
 ## 安装
 
-1. 从发布页面下载 `sms-webtoolkit-v1.0.0.zip`
+1. 从发布页面下载 `sms-webtoolkit-v1.1.0.zip`
 2. 打开 KernelSU / Magisk 管理器
 3. 「模块」→「从本地安装」→ 选择 zip
 4. 重启手机

@@ -140,6 +140,43 @@ if [ "$PATH_ONLY" = "/api/password" ] && [ "$METHOD" = "POST" ]; then
   exit 0
 fi
 
+# ---------------- 设备信息（模块版：本机单设备）----------------
+if [ "$PATH_ONLY" = "/api/device/info" ] && [ "$METHOD" = "GET" ]; then
+  _model=$(getprop ro.product.model 2>/dev/null)
+  _serial="local"
+  _root=0
+  if [ -f "$DATA_DIR/use_root" ]; then _root=1; fi
+  reply_json "200 OK" "{\"ok\":true,\"serial\":\"$_serial\",\"model\":\"$(json_esc "$_model")\",\"useRoot\":$([ "$_root" = 1 ] && echo true || echo false)}"
+  exit 0
+fi
+
+# ---------------- 设备列表（模块版：固定一个本地设备）----------------
+if [ "$PATH_ONLY" = "/api/devices" ] && [ "$METHOD" = "GET" ]; then
+  _root=0
+  [ -f "$DATA_DIR/use_root" ] && _root=1
+  reply_json "200 OK" "{\"ok\":true,\"devices\":[{\"serial\":\"local\",\"alias\":\"本机\",\"type\":\"usb\",\"host\":\"\",\"port\":\"\",\"useRoot\":$([ "$_root" = 1 ] && echo true || echo false),\"state\":\"device\",\"selected\":true}],\"selected\":\"local\"}"
+  exit 0
+fi
+
+# ---------------- 选中设备（模块版：只有本机，直接返回成功）----------------
+if [ "$PATH_ONLY" = "/api/devices/select" ] && [ "$METHOD" = "POST" ]; then
+  reply_json "200 OK" '{"ok":true,"selected":"local"}'
+  exit 0
+fi
+
+# ---------------- 切换 root 模式（模块版本身就是 root，此处仅作偏好开关）----------------
+if [ "$PATH_ONLY" = "/api/devices/root" ] && [ "$METHOD" = "POST" ]; then
+  read_json_body > /dev/null 2>&1 || true
+  _new=$(json_get "$BODY" "useRoot")
+  if [ "$_new" = "true" ]; then
+    : > "$DATA_DIR/use_root" 2>/dev/null
+  else
+    rm -f "$DATA_DIR/use_root" 2>/dev/null
+  fi
+  reply_json "200 OK" "{\"ok\":true,\"serial\":\"local\",\"useRoot\":$([ "$_new" = "true" ] && echo true || echo false),\"persisted\":true}"
+  exit 0
+fi
+
 # ---------------- 查询短信 ----------------
 if [ "$PATH_ONLY" = "/api/sms" ] && [ "$METHOD" = "GET" ]; then
   # 解析查询串
@@ -167,20 +204,19 @@ if [ "$PATH_ONLY" = "/api/sms" ] && [ "$METHOD" = "GET" ]; then
   [ "$LIMIT" -lt 1 ] 2>/dev/null && LIMIT=1
   [ "$LIMIT" -gt 2000 ] 2>/dev/null && LIMIT=2000
 
-  WHERE=""
-  case "$FILTER" in
-    unread) WHERE="read=0" ;;
-    inbox)  WHERE="type=1" ;;
-  esac
+  # 查全量（不加 where），筛选在 Node/awk 侧做，作用于「会话」
+  _raw=$(query_sms "" | format_dates_in_output)
 
-  _raw=$(query_sms "$WHERE")
+  # 会话合并：按时间倒序排列（date 在第几列需确认），再交给 awk 取每个地址最新
+  # content query 输出中 date= 在 read= 之前，用 sort 按 date 数值倒序
+  _raw=$(printf '%s\n' "$_raw" | awk '
+    /^Row:/ {
+      d=""
+      if (match($0, /dateMs=[0-9]+/)) d=substr($0,RSTART+7,RLENGTH-7)
+      printf "%020s\t%s\n", d, $0
+    }' | sort -r | cut -f2-)
 
-  # 关键词过滤在 shell 侧做（避免注入设备端 SQL）
-  if [ -n "$KEYWORD" ]; then
-    _raw=$(printf '%s\n' "$_raw" | grep -F -- "$KEYWORD" 2>/dev/null)
-  fi
-
-  _json=$(printf '%s\n' "$_raw" | sms_to_json "$LIMIT")
+  _json=$(printf '%s\n' "$_raw" | sms_to_conv_json "$LIMIT" "$FILTER" "$KEYWORD")
   [ -z "$_json" ] && _json='[]'
 
   _cnt=$(printf '%s' "$_json" | awk '{n=gsub(/\{"id"/,"&"); print n}')
@@ -190,12 +226,77 @@ if [ "$PATH_ONLY" = "/api/sms" ] && [ "$METHOD" = "GET" ]; then
   exit 0
 fi
 
-# ---------------- 设备信息 ----------------
-if [ "$PATH_ONLY" = "/api/devices" ] && [ "$METHOD" = "GET" ]; then
-  _model=$(getprop ro.product.model 2>/dev/null)
-  _rel=$(getprop ro.build.version.release 2>/dev/null)
-  _sdk=$(getprop ro.build.version.sdk 2>/dev/null)
-  reply_json "200 OK" "{\"ok\":true,\"model\":\"$(json_esc "$_model")\",\"android\":\"$(json_esc "$_rel")\",\"sdk\":\"$(json_esc "$_sdk")\"}"
+# ---------------- 会话历史 ----------------
+if [ "$PATH_ONLY" = "/api/conversation" ] && [ "$METHOD" = "GET" ]; then
+  _addr=""
+  _q="$QUERY"
+  while [ -n "$_q" ]; do
+    _pair=${_q%%&*}
+    _k=${_pair%%=*}
+    _v=""
+    case "$_pair" in *\=*) _v=${_pair#*=} ;; esac
+    _v=$(printf '%b' "$(printf '%s' "$_v" | sed 's/+/ /g; s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g')")
+    [ "$_k" = "address" ] && _addr="$_v"
+    case "$_q" in *\&*) _q=${_q#*&} ;; *) break ;; esac
+  done
+  if [ -z "$_addr" ]; then
+    reply_json "400 Bad Request" '{"ok":false,"error":"缺少号码"}'
+    exit 0
+  fi
+
+  _raw=$(query_sms "" | format_dates_in_output)
+  # 精确匹配地址（在 Row 行里匹配 address=xxx），并按时间正序
+  _filtered=$(printf '%s\n' "$_raw" | awk -v addr="$_addr" '
+    /^Row:/ {
+      if (match($0, /address=[^,]*/)) {
+        a=substr($0,RSTART+8,RLENGTH-8)
+        if (a==addr) {
+          d=""
+          if (match($0, /dateMs=[0-9]+/)) d=substr($0,RSTART+7,RLENGTH-7)
+          printf "%020s\t%s\n", d, $0
+        }
+      }
+    }' | sort | cut -f2-)
+
+  _json=$(printf '%s\n' "$_filtered" | sms_to_json 2000)
+  [ -z "$_json" ] && _json='[]'
+  _cnt=$(printf '%s' "$_json" | awk '{n=gsub(/\{"id"/,"&"); print n}')
+  [ -z "$_cnt" ] && _cnt=0
+
+  reply_json "200 OK" "{\"ok\":true,\"count\":${_cnt},\"address\":\"$(json_esc "$_addr")\",\"device\":\"local\",\"items\":${_json}}"
+  exit 0
+fi
+
+# ---------------- 发送短信（root 静默）----------------
+if [ "$PATH_ONLY" = "/api/sms/send" ] && [ "$METHOD" = "POST" ]; then
+  _number=$(json_get "$BODY" "number")
+  _text=$(json_get "$BODY" "text")
+  if [ -z "$_number" ]; then
+    reply_json "400 Bad Request" '{"ok":false,"error":"请填写收件人"}'
+    exit 0
+  fi
+  if [ -z "$_text" ]; then
+    reply_json "400 Bad Request" '{"ok":false,"error":"请填写短信内容"}'
+    exit 0
+  fi
+  case "$_number" in
+    *[!0-9+\ -\ ]*) reply_json "400 Bad Request" '{"ok":false,"error":"收件人号码格式不正确"}'; exit 0 ;;
+  esac
+
+  # 用内置 dex + app_process 以 root 身份直调 isms
+  DEX="$MODDIR/assets/SmsSender.dex"
+  if [ ! -f "$DEX" ]; then
+    reply_json "500 Internal Server Error" '{"ok":false,"error":"缺少内置 SmsSender.dex"}'
+    exit 0
+  fi
+  # shell 单引号转义
+  _sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+  _cmd="app_process -Djava.class.path=$DEX /system/bin com.example.smsdemo.SmsSender $(_sq "$_number") $(_sq "$_text")"
+  _res=$(su -c "$_cmd" 2>&1)
+  case "$_res" in
+    *OK*) reply_json "200 OK" "{\"ok\":true,\"device\":\"local\",\"number\":\"$(json_esc "$_number")\",\"result\":\"$(json_esc "$_res")\"}" ;;
+    *)    reply_json "500 Internal Server Error" "{\"ok\":false,\"error\":\"$(json_esc "$_res")\"}" ;;
+  esac
   exit 0
 fi
 

@@ -24,7 +24,7 @@
 
 不想用电脑？直接在手机上跑。基于 root 权限读取短信，**不需要 adb、不需要连接电脑**。
 
-1. 前往 **[Releases 发布页面](https://github.com/2742692803/sms-webtoolkit/releases)** 下载 `sms-webtoolkit-v1.0.0.zip`
+1. 前往 **[Releases 发布页面](https://github.com/2742692803/sms-webtoolkit/releases)** 下载 `sms-webtoolkit-v1.1.0.zip`
 2. 打开 KernelSU / Magisk 管理器 →「模块」→「从本地安装」→ 选择该 zip
 3. 重启手机
 
@@ -33,7 +33,7 @@
 > 下载后请核对校验和：
 >
 > ```
-> sha256: 454985afadd29a947bdf27d8dbc079264a6edb692fc75850669e5cb9b4a67cfc
+> sha256: 59eade73716a0915ec3051efae358b90bb9000f97ac803b183f384df5cd4d143
 > ```
 
 ## 快速上手（PC 版）

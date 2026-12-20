@@ -205,9 +205,43 @@ query_sms() {
   fi
 }
 
+/**
+ * 把 content query 输出里的 date=毫秒 替换为格式化日期。
+ * 设备的 toybox awk 不支持 strftime，故用 shell 的 date -d @秒。
+ * 注意：只替换 date= 字段；同时保留毫秒值在末尾追加 dateMs= 供前端用。
+ */
+format_dates_in_output() {
+  awk -F'date=' '
+    /^Row:/ {
+      if (NF>=2) {
+        rest=$2
+        # 取 date= 后的毫秒数字（到逗号为止）
+        ms=rest
+        sub(/,.*$/,"",ms)
+        gsub(/[^0-9]/,"",ms)
+        if (ms!="") {
+          sec=int(ms/1000)
+          cmd="date -d @" sec " \"+%Y-%m-%d %H:%M:%S\""
+          cmd | getline dt
+          close(cmd)
+          if (dt!="") {
+            # 把 "date=毫秒" 换成 "date=格式化, dateMs=毫秒"
+            sub(/date=[0-9]+/, "date=" dt ", dateMs=" ms, $0)
+          }
+        }
+      }
+    }
+    { print }
+  '
+}
+
 sms_to_json() {
   # stdin: content query 原始行  $1=limit
   awk -v lim="$1" '
+  function fmtDate(ms) {
+    # 日期格式化由 shell 层预处理（format_dates_in_output），这里透传
+    return ms
+  }
   function esc(s,   o,i,c,n) {
     o=""; n=length(s)
     for (i=1;i<=n;i++) {
@@ -222,7 +256,7 @@ sms_to_json() {
   BEGIN{ first=1; cnt=0; printf "[" }
   /^Row:/ {
     if (cnt>=lim) next
-    ID="";AD="";BD="";DT="";RD="";TP=""
+    ID="";AD="";BD="";DT="";RD="";TP="";DMS=""
     L=$0
     sub(/^Row: *[0-9]+ +/,"",L)
     while (L != "") {
@@ -238,15 +272,83 @@ sms_to_json() {
       else if (key=="address") AD=val
       else if (key=="body") BD=val
       else if (key=="date") DT=val
+      else if (key=="dateMs") DMS=val
       else if (key=="read") RD=val
       else if (key=="type") TP=val
     }
     if (!first) printf ","
     first=0
-    printf "{\"id\":\"%s\",\"address\":\"%s\",\"body\":\"%s\",\"date\":\"%s\",\"read\":\"%s\",\"type\":\"%s\"}", esc(ID),esc(AD),esc(BD),esc(DT),RD,TP
+    printf "{\"id\":\"%s\",\"address\":\"%s\",\"body\":\"%s\",\"date\":\"%s\",\"dateMs\":\"%s\",\"read\":\"%s\",\"type\":\"%s\"}", esc(ID),esc(AD),esc(BD),DT,DMS,RD,TP
     cnt++
   }
   END{ printf "]" }
+  '
+}
+
+# 会话合并：按地址分组，每组取最新一条，输出 count/unread
+# stdin: content query 原始行  $1=limit $2=filter $3=keyword
+# 思路：先在 shell 按 date 倒序排，awk 里每个地址只取第一次出现（最新），
+#       同时累计 count/unread，最后按出现顺序输出（已是时间倒序）。
+sms_to_conv_json() {
+  awk -v lim="$1" -v filter="$2" -v kw="$3" '
+  function fmtDate(ms) {
+    # 日期格式化由 shell 层预处理（format_dates_in_output），这里透传
+    return ms
+  }
+  function esc(s,   o,i,c,n) {
+    o=""; n=length(s)
+    for (i=1;i<=n;i++) {
+      c=substr(s,i,1)
+      if (c=="\\") o=o "\\\\"
+      else if (c=="\"") o=o "\\\""
+      else if (c=="\t") o=o "\\t"
+      else o=o c
+    }
+    return o
+  }
+  function parse(line,   F,L,key,val) {
+    delete F
+    L=line
+    sub(/^Row: *[0-9]+ +/,"",L)
+    while (L != "") {
+      if (!match(L, /(^|, *)[A-Za-z_]+=/)) break
+      key=substr(L,RSTART,RLENGTH); gsub(/^, */,"",key); sub(/=$/,"",key)
+      L=substr(L,RSTART+RLENGTH)
+      if (match(L, /, *[A-Za-z_]+=/)) { val=substr(L,1,RSTART-1); L=substr(L,RSTART); sub(/^, */,"",L) }
+      else { val=L; L="" }
+      F[key]=val
+    }
+  }
+  /^Row:/ {
+    parse($0, F)
+    a=F["address"]
+    # 统计该地址总数与未读
+    cnt[a]++
+    if (F["read"]=="0") un[a]++
+    if (F["type"]=="1") inbox[a]=1
+    if (kw!="" && (index(tolower(F["body"]),tolower(kw))>0 || index(tolower(a),tolower(kw))>0)) hit[a]=1
+    # 每个地址只保留第一条（输入已按时间倒序）
+    if (!(a in seen)) {
+      seen[a]=1
+      order[++n]=a
+      id[a]=F["_id"]; body[a]=F["body"]; date[a]=F["date"]; dms[a]=F["dateMs"]
+      read[a]=F["read"]; type[a]=F["type"]
+    }
+  }
+  BEGIN{ first=1; shown=0; printf "[" }
+  END {
+    for (i=1;i<=n && shown<lim;i++) {
+      a=order[i]
+      if (filter=="unread" && un[a]==0) continue
+      if (filter=="inbox" && !inbox[a]) continue
+      if (kw!="" && !hit[a]) continue
+      if (!first) printf ","
+      first=0; shown++
+      printf "{\"id\":\"%s\",\"address\":\"%s\",\"body\":\"%s\",\"date\":\"%s\",\"dateMs\":\"%s\",\"read\":\"%s\",\"type\":\"%s\",\"count\":%d,\"unread\":%d}", \
+        esc(id[a]),esc(a),esc(body[a]),date[a],dms[a],read[a],type[a],cnt[a],un[a]
+    }
+    printf "]"
+  }
   '
 }
 
