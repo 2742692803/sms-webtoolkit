@@ -21,12 +21,12 @@
 
 👉 **[Releases 发布页面下载](https://github.com/2742692803/sms-webtoolkit/releases)**
 
-最新版本：`sms-webtoolkit-v1.2.1.zip`（约 17 KB）
+最新版本：`sms-webtoolkit-v1.3.0.zip`（约 17 KB）
 
 核对校验和：
 
 ```
-sha256: 3a05be7c6b0c126a33b86a3eb5ce89b3854f7f4da70e9bc28d90f3e15af87812
+sha256: f8637b9966d3f68dca149e2e618ffe17be07a345c160070ac06b595e1414bff8
 ```
 
 > 另有 [PC 版](https://github.com/2742692803/sms-webtoolkit)：在电脑上运行，用 adb 连接手机。
@@ -36,7 +36,7 @@ sha256: 3a05be7c6b0c126a33b86a3eb5ce89b3854f7f4da70e9bc28d90f3e15af87812
 
 > 💡 安装脚本会自动检测并移除旧版模块（`sms_viewer`），无需手动卸载。旧配置也会自动迁移到新数据目录。
 
-1. 从发布页面下载 `sms-webtoolkit-v1.2.1.zip`
+1. 从发布页面下载 `sms-webtoolkit-v1.3.0.zip`
 2. 打开 KernelSU / Magisk 管理器
 3. 「模块」→「从本地安装」→ 选择 zip
 4. 重启手机
@@ -51,6 +51,12 @@ http://<手机局域网IP>:8080      # 同一 WiFi 下的其它设备
 ```
 
 **默认密码：`123456`**，登录后点右上角「🔑 密码」修改。
+
+### 从 KernelSU 直接打开（WebUI）
+
+在 KernelSU 管理器 → 模块 → SMS WebToolkit 详情页，点击 **WebUI 按钮**，会自动跳转到短信工具箱界面，无需手动输入地址。
+
+> 前提：模块已启用且手机已重启（服务开机自启）。若按钮打开后提示「服务尚未启动」，请确认模块状态。
 
 ## 配置
 

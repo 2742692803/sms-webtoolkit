@@ -26,7 +26,7 @@
 
 > ⚠️ **测试状态**：模块未在完整 Magisk/KernelSU 安装环境中做端到端测试，仅在真机临时目录验证了接口。请自行评估风险。
 
-1. 前往 **[Releases 发布页面](https://github.com/2742692803/sms-webtoolkit/releases)** 下载 `sms-webtoolkit-v1.2.1.zip`
+1. 前往 **[Releases 发布页面](https://github.com/2742692803/sms-webtoolkit/releases)** 下载 `sms-webtoolkit-v1.3.0.zip`
 2. 打开 KernelSU / Magisk 管理器 →「模块」→「从本地安装」→ 选择该 zip
 3. 重启手机
 
@@ -35,7 +35,7 @@
 > 下载后请核对校验和：
 >
 > ```
-> sha256: 3a05be7c6b0c126a33b86a3eb5ce89b3854f7f4da70e9bc28d90f3e15af87812
+> sha256: f8637b9966d3f68dca149e2e618ffe17be07a345c160070ac06b595e1414bff8
 > ```
 
 ## 快速上手（PC 版）

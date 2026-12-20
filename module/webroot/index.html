@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>正在打开 SMS WebToolkit…</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-height: 100vh; margin: 0; padding: 24px; box-sizing: border-box;
+    background: #f5f6fa; color: #24292f; text-align: center;
+  }
+  @media (prefers-color-scheme: dark) {
+    body { background: #16181d; color: #e6e8ee; }
+  }
+  .card {
+    background: #fff; border: 1px solid #e2e5ee; border-radius: 16px;
+    padding: 32px 28px; max-width: 400px; width: 100%;
+  }
+  @media (prefers-color-scheme: dark) {
+    .card { background: #1e2128; border-color: #30333c; }
+  }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  p { font-size: 13px; line-height: 1.7; color: #6b7280; margin: 0 0 8px; }
+  .spinner {
+    width: 28px; height: 28px; border: 3px solid #d1d5db;
+    border-top-color: #2563eb; border-radius: 50%; margin: 0 auto 18px;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  a { color: #2563eb; word-break: break-all; }
+  .btn { display: inline-block; margin-top: 14px; padding: 10px 22px;
+         background: #2563eb; color: #fff; border-radius: 8px;
+         text-decoration: none; font-size: 14px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="spinner" id="sp"></div>
+    <h1>正在打开短信工具箱…</h1>
+    <p>如果页面没有自动跳转，请点击下方按钮。</p>
+    <a class="btn" id="btn" href="http://127.0.0.1:8080/">手动进入</a>
+    <p id="hint" style="margin-top:16px;font-size:12px;">若打不开，请确认模块已启用并已重启手机。</p>
+  </div>
+
+<script>
+  // KernelSU WebUI 中用 iframe 触发跳转，避免部分 WebView 对顶层 location 的限制
+  var URL = 'http://127.0.0.1:8080/';
+  document.getElementById('btn').href = URL;
+
+  // 直接跳转（最可靠）
+  window.location.replace(URL);
+
+  // 兜底：3 秒后若仍在 WebUI 页，显示手动按钮提示
+  setTimeout(function () {
+    document.getElementById('sp').style.display = 'none';
+    document.getElementById('hint').innerHTML =
+      '若一直停留在此页，说明服务未启动。请确认模块已启用并重启手机。';
+  }, 3000);
+</script>
+</body>
+</html>

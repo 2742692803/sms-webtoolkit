@@ -15,7 +15,7 @@ SMS WebToolkit 零依赖，无需 `npm install`，直接用 Node 运行即可。
 
 > ⚠️ **测试状态**：模块未在完整 Magisk/KernelSU 安装环境中做端到端测试，仅在真机临时目录验证了接口。请自行评估风险。
 
-1. 在 [Releases 页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 `sms-webtoolkit-v1.2.1.zip`
+1. 在 [Releases 页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 `sms-webtoolkit-v1.3.0.zip`
 2. KernelSU / Magisk 管理器 →「模块」→「从本地安装」→ 选择该 zip
 3. 重启手机
 
@@ -24,7 +24,7 @@ SMS WebToolkit 零依赖，无需 `npm install`，直接用 Node 运行即可。
 核对校验和：
 
 ```
-sha256: 3a05be7c6b0c126a33b86a3eb5ce89b3854f7f4da70e9bc28d90f3e15af87812
+sha256: f8637b9966d3f68dca149e2e618ffe17be07a345c160070ac06b595e1414bff8
 ```
 
 > 下面是 **PC 版**的部署说明。
