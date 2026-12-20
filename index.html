@@ -175,14 +175,31 @@
                  cursor: pointer; padding: 0 4px; line-height: 1; }
   .detailClose:hover { color: var(--text); }
 
-  .detailBody { padding: 16px 0; overflow-y: auto; flex: 1; min-height: 60px; }
-  .detailFullText { white-space: pre-wrap; word-break: break-word; line-height: 1.7;
-                    font-size: 15px; background: #fafafc; border: 1px solid var(--border);
-                    border-radius: 10px; padding: 14px; }
-  .detailMeta { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px;
-                margin-top: 14px; font-size: 12px; }
-  .detailMeta dt { color: var(--muted); }
-  .detailMeta dd { margin: 0; word-break: break-all; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .detailBody { padding: 16px 0; overflow-y: auto; flex: 1; min-height: 120px;
+                background: #f8f9fc; margin: 0 -26px; padding-left: 20px; padding-right: 20px; }
+  .convList { display: flex; flex-direction: column; gap: 12px; }
+  .convRow { display: flex; }
+  .convRow.in  { justify-content: flex-start; }
+  .convRow.out { justify-content: flex-end; }
+  .bubble { max-width: 82%; padding: 10px 13px; border-radius: 14px; font-size: 14px;
+            line-height: 1.55; white-space: pre-wrap; word-break: break-word;
+            cursor: pointer; box-shadow: 0 1px 2px rgba(15,23,42,.05); }
+  .convRow.in .bubble  { background: #fff; border: 1px solid var(--border);
+                         border-bottom-left-radius: 4px; }
+  .convRow.out .bubble { background: #dbeafe; border: 1px solid #bfdbfe;
+                         border-bottom-right-radius: 4px; }
+  .bubble:hover { filter: brightness(.98); }
+  .bubbleMeta { display: none; margin-top: 8px; padding-top: 8px;
+                border-top: 1px dashed rgba(15,23,42,.12); font-size: 11px;
+                color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace;
+                line-height: 1.6; }
+  .bubble.open .bubbleMeta { display: block; }
+  .convTime { text-align: center; font-size: 11px; color: var(--muted); padding: 4px 0; }
+  .convEmpty { text-align: center; color: var(--muted); font-size: 13px; padding: 40px 0; }
+  .convLoading { text-align: center; color: var(--muted); font-size: 13px; padding: 40px 0; }
+
+  .detailMeta { display: none; }
+  .detailFullText { display: none; }
 
   .replyBox { border-top: 1px solid var(--border); padding-top: 16px; }
   .replyBox h3 { font-size: 14px; margin-bottom: 10px; }
@@ -385,22 +402,15 @@
       <div class="dTitle">
         <h2 id="dAddr">—</h2>
         <div class="dSub">
-          <span id="dType">—</span>
-          <span id="dTime">—</span>
-          <span id="dRead">—</span>
+          <span id="dCount">—</span>
         </div>
       </div>
       <button type="button" id="detailClose" class="detailClose" title="关闭">×</button>
     </div>
 
-    <div class="detailBody">
-      <div class="detailFullText" id="dFullText"></div>
-      <dl class="detailMeta">
-        <dt>数据库 ID</dt><dd id="dId">—</dd>
-        <dt>时间戳</dt><dd id="dDateMs">—</dd>
-        <dt>类型</dt><dd id="dTypeCode">—</dd>
-        <dt>已读</dt><dd id="dReadCode">—</dd>
-      </dl>
+    <div class="detailBody" id="convBody">
+      <div class="convLoading" id="convLoading">加载会话历史…</div>
+      <div class="convList" id="convList"></div>
     </div>
 
     <div class="replyBox">
@@ -822,32 +832,97 @@ function render(items) {
 
 /* ---------- 短信详情与回复 ---------- */
 let detailItem = null;
+let convSeq = 0;   // 防止快速切换时旧请求覆盖新会话
 
-function openDetail(id) {
+async function openDetail(id) {
   const it = currentItems.find(x => String(x.id) === String(id));
   if (!it) return;
   detailItem = it;
 
-  $('dAddr').textContent = it.address || '(未知号码)';
-  $('dType').textContent = it.type === '1' ? '📥 收件' : it.type === '2' ? '📤 已发' : `类型 ${it.type || '?'}`;
-  $('dTime').textContent = it.date || '';
-  $('dRead').textContent = it.read === 0 ? '未读' : '已读';
-  $('dFullText').textContent = it.body || '';   // textContent 保留原文换行，不解析 HTML
-  $('dId').textContent = it.id || '';
-  $('dDateMs').textContent = it.dateMs ? String(it.dateMs) : '';
-  $('dTypeCode').textContent = it.type || '';
-  $('dReadCode').textContent = it.read === 0 ? '0 (未读)' : '1 (已读)';
-
-  $('replyTo').textContent = it.address || '';
+  const address = it.address || '';
+  $('dAddr').textContent = address || '(未知号码)';
+  $('dCount').textContent = '加载中…';
+  $('replyTo').textContent = address || '';
   $('replyText').value = '';
   setReplyMsg('');
+
+  $('convList').innerHTML = '';
+  $('convLoading').style.display = 'block';
   $('detailModal').classList.remove('hidden');
+
+  const seq = ++convSeq;
+  try {
+    const q = new URLSearchParams({ address });
+    const { data } = await api('/api/conversation?' + q.toString());
+    if (seq !== convSeq) return;   // 已切换到别的会话，丢弃旧结果
+    if (!data.ok) throw new Error(data.error || '加载失败');
+    renderConversation(data.items);
+    $('dCount').textContent = `${data.count} 条消息`;
+    // 滚动到底部（最新消息）
+    const body = $('convBody');
+    setTimeout(() => { body.scrollTop = body.scrollHeight; }, 50);
+  } catch (e) {
+    if (seq !== convSeq) return;
+    $('convList').innerHTML = `<div class="convEmpty">${escapeHtml(e.message)}</div>`;
+    $('dCount').textContent = '加载失败';
+  } finally {
+    if (seq === convSeq) $('convLoading').style.display = 'none';
+  }
+
   setTimeout(() => $('replyText').focus(), 60);
+}
+
+function renderConversation(items) {
+  const box = $('convList');
+  box.innerHTML = '';
+  if (!items.length) {
+    box.innerHTML = '<div class="convEmpty">暂无会话记录</div>';
+    return;
+  }
+
+  let lastDay = '';
+  items.forEach(it => {
+    // 日期分隔（同一天只显示一次）
+    const day = (it.date || '').slice(0, 10);
+    if (day && day !== lastDay) {
+      const d = document.createElement('div');
+      d.className = 'convTime';
+      d.textContent = day;
+      box.appendChild(d);
+      lastDay = day;
+    }
+
+    const out = it.type === '2';   // 2 = 已发（我的）
+    const row = document.createElement('div');
+    row.className = 'convRow ' + (out ? 'out' : 'in');
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+
+    // 正文用 textContent 防 XSS；元数据单独一个 div
+    const text = document.createElement('div');
+    text.className = 'bubbleText';
+    text.textContent = it.body || '';
+    bubble.appendChild(text);
+
+    const meta = document.createElement('div');
+    meta.className = 'bubbleMeta';
+    meta.textContent =
+      `ID ${it.id} · ${it.date || ''}\n` +
+      `时间戳 ${it.dateMs || '-'} · ${out ? '已发' : '收件'} · ${it.read === 0 ? '未读' : '已读'}`;
+    bubble.appendChild(meta);
+
+    // 点击气泡展开/收起元数据
+    bubble.addEventListener('click', () => bubble.classList.toggle('open'));
+
+    row.appendChild(bubble);
+    box.appendChild(row);
+  });
 }
 
 function closeDetail() {
   $('detailModal').classList.add('hidden');
   detailItem = null;
+  convSeq++;   // 使进行中的会话请求失效
 }
 
 function setReplyMsg(text, cls) {

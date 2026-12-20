@@ -897,6 +897,46 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    // 会话历史：按号码查全部短信，按时间正序（旧→新），像短信 App 一样
+    if (p === '/api/conversation' && req.method === 'GET') {
+      if (!session.device) {
+        return sendJson(res, 400, { ok: false, error: '请先选择设备' });
+      }
+
+      const address = (url.searchParams.get('address') || '').trim();
+      if (!address) {
+        return sendJson(res, 400, { ok: false, error: '缺少号码' });
+      }
+
+      const useRoot = deviceUseRoot(session.device);
+      // 不加 where，查全量后在 Node 侧按地址精确匹配，避免 SQL 注入
+      const output = await querySms(session.device, null, useRoot);
+      let raw = parseRows(output);
+
+      raw = raw.filter(r => (r.address || '') === address);
+      // 按时间戳正序（旧→新）
+      raw.sort((a, b) => {
+        const ta = Number(a.date) || 0;
+        const tb = Number(b.date) || 0;
+        return ta - tb;
+      });
+
+      const items = raw.map(r => ({
+        id: r._id,
+        address: r.address || '',
+        body: r.body || '',
+        date: formatDate(r.date),
+        dateMs: r.date ? Number(r.date) : 0,
+        read: r.read === '0' ? 0 : 1,
+        type: r.type
+      }));
+
+      return sendJson(res, 200, {
+        ok: true, count: items.length, address,
+        device: session.device, items
+      });
+    }
+
     // 发送短信（root 静默）
     if (p === '/api/sms/send' && req.method === 'POST') {
       if (!session.device) {
