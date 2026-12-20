@@ -7,7 +7,7 @@ SKIPUNZIP=1
 ui_print "- 正在安装 SMS WebToolkit 模块"
 
 # 目标目录
-MODPATH_REAL=${MODPATH:-/data/adb/modules/sms_viewer}
+MODPATH_REAL=${MODPATH:-/data/adb/modules/sms_webtoolkit}
 
 ui_print "- 解压模块文件"
 unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2
@@ -22,7 +22,7 @@ set_perm "$MODPATH/service.sh" 0 0 0755
 set_perm "$MODPATH/lib/core.sh" 0 0 0644
 
 # 数据目录
-DATA_DIR=/data/adb/sms-viewer
+DATA_DIR=/data/adb/sms-webtoolkit
 mkdir -p "$DATA_DIR/sessions" 2>/dev/null
 chmod 700 "$DATA_DIR" 2>/dev/null
 chmod 700 "$DATA_DIR/sessions" 2>/dev/null

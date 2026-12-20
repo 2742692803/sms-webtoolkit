@@ -2,7 +2,7 @@
 # ===================================================================
 #  SMS WebToolkit · 停止脚本
 # ===================================================================
-DATA_DIR=/data/adb/sms-viewer
+DATA_DIR=/data/adb/sms-webtoolkit
 PIDFILE=$DATA_DIR/server.pid
 
 stop_server() {
@@ -17,9 +17,9 @@ stop_server() {
         ;;
     esac
     rm -f "$PIDFILE"
-    echo "[sms-viewer] 已停止"
+    echo "[sms-webtoolkit] 已停止"
   else
-    echo "[sms-viewer] 未在运行（无 PID 文件）"
+    echo "[sms-webtoolkit] 未在运行（无 PID 文件）"
   fi
 }
 stop_server

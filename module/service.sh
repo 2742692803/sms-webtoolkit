@@ -11,8 +11,8 @@ while [ "$(getprop sys.boot_completed)" != "1" ]; do
 done
 sleep 3
 
-LOG=/data/adb/sms-viewer/boot.log
-mkdir -p /data/adb/sms-viewer 2>/dev/null
+LOG=/data/adb/sms-webtoolkit/boot.log
+mkdir -p /data/adb/sms-webtoolkit 2>/dev/null
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S')] 开机启动 SMS WebToolkit" >> "$LOG" 2>/dev/null
 

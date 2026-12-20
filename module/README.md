@@ -1,5 +1,11 @@
 # SMS WebToolkit 模块说明
 
+> ⚠️ **测试状态提醒**：本模块**未在完整的 Magisk / KernelSU 安装环境中做端到端测试**。
+> 开发过程中仅在真机上把模块文件部署到临时目录、手动启动 HTTP 服务验证了各接口
+> （会话合并、会话详情、发送参数校验、dex 加载、日期格式等），**未验证**
+> 模块安装脚本、开机自启、权限配置在真实管理器中的完整流程。
+> 请自行评估风险，安装前建议先备份。如遇到问题请提交 Issue。
+
 一个在 Android 手机本地运行的短信收发网页服务。基于 root 权限直接查询系统短信数据库，**不依赖 adb，不需要连接电脑**。
 
 功能与 PC 版一致：
@@ -15,12 +21,12 @@
 
 👉 **[Releases 发布页面下载](https://github.com/2742692803/sms-webtoolkit/releases)**
 
-最新版本：`sms-webtoolkit-v1.1.0.zip`（约 17 KB）
+最新版本：`sms-webtoolkit-v1.2.0.zip`（约 17 KB）
 
 核对校验和：
 
 ```
-sha256: 59eade73716a0915ec3051efae358b90bb9000f97ac803b183f384df5cd4d143
+sha256: 9588418a29b2d66541ff0486f21859c0fc6d1baa4b2b086b50d499c33bcdb0db
 ```
 
 > 另有 [PC 版](https://github.com/2742692803/sms-webtoolkit)：在电脑上运行，用 adb 连接手机。
@@ -28,10 +34,16 @@ sha256: 59eade73716a0915ec3051efae358b90bb9000f97ac803b183f384df5cd4d143
 
 ## 安装
 
-1. 从发布页面下载 `sms-webtoolkit-v1.1.0.zip`
-2. 打开 KernelSU / Magisk 管理器
-3. 「模块」→「从本地安装」→ 选择 zip
-4. 重启手机
+> ⚠️ **重要：本版本模块 id 由 `sms_viewer` 改为 `sms_webtoolkit`，被视为全新模块。**
+> 如果你之前安装过旧版模块，**必须先卸载旧模块并重启手机**，再安装本版本。
+> 否则两个模块会同时监听 8080 端口导致冲突。
+> 卸载旧模块会清除其配置与登录状态，需重新设置密码。
+
+1. **（如装过旧版）** 打开 KernelSU / Magisk → 模块 → 找到 `sms_viewer` → 卸载 → 重启手机
+2. 从发布页面下载 `sms-webtoolkit-v1.2.0.zip`
+3. 打开 KernelSU / Magisk 管理器
+4. 「模块」→「从本地安装」→ 选择 zip
+5. 重启手机
 
 ## 使用
 
@@ -46,7 +58,7 @@ http://<手机局域网IP>:8080      # 同一 WiFi 下的其它设备
 
 ## 配置
 
-配置文件：`/data/adb/sms-viewer/config.conf`
+配置文件：`/data/adb/sms-webtoolkit/config.conf`
 
 ```sh
 PORT=8080        # 监听端口
@@ -56,30 +68,30 @@ BIND_ALL=1       # 1=局域网可访问，0=仅本机
 修改后需重启服务或重启手机：
 
 ```sh
-su -c 'sh /data/adb/modules/sms_viewer/bin/stop.sh'
-su -c 'sh /data/adb/modules/sms_viewer/bin/start.sh'
+su -c 'sh /data/adb/modules/sms_webtoolkit/bin/stop.sh'
+su -c 'sh /data/adb/modules/sms_webtoolkit/bin/start.sh'
 ```
 
 ## 手动控制
 
 ```sh
-su -c 'sh /data/adb/modules/sms_viewer/bin/start.sh'   # 启动
-su -c 'sh /data/adb/modules/sms_viewer/bin/stop.sh'    # 停止
+su -c 'sh /data/adb/modules/sms_webtoolkit/bin/start.sh'   # 启动
+su -c 'sh /data/adb/modules/sms_webtoolkit/bin/stop.sh'    # 停止
 ```
 
 ## 数据存放
 
 | 路径 | 内容 |
 |------|------|
-| `/data/adb/sms-viewer/auth.conf` | 密码盐与哈希（600 权限） |
-| `/data/adb/sms-viewer/sessions/` | 登录会话（12 小时过期） |
-| `/data/adb/sms-viewer/server.log` | 服务日志 |
-| `/data/adb/sms-viewer/boot.log` | 开机启动日志 |
+| `/data/adb/sms-webtoolkit/auth.conf` | 密码盐与哈希（600 权限） |
+| `/data/adb/sms-webtoolkit/sessions/` | 登录会话（12 小时过期） |
+| `/data/adb/sms-webtoolkit/server.log` | 服务日志 |
+| `/data/adb/sms-webtoolkit/boot.log` | 开机启动日志 |
 
 卸载模块不会自动删除该目录，如需彻底清除：
 
 ```sh
-su -c 'rm -rf /data/adb/sms-viewer'
+su -c 'rm -rf /data/adb/sms-webtoolkit'
 ```
 
 ## 技术实现

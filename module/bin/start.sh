@@ -10,7 +10,7 @@ case "$_SELFDIR" in
   *)     MODDIR=$_SELFDIR ;;
 esac
 [ -z "$MODDIR" ] && MODDIR=$_SELFDIR
-DATA_DIR=/data/adb/sms-viewer
+DATA_DIR=/data/adb/sms-webtoolkit
 CONF_FILE=$DATA_DIR/config.conf
 PIDFILE=$DATA_DIR/server.pid
 LOGFILE=$DATA_DIR/server.log
@@ -69,10 +69,10 @@ if kill -0 "$_NEWPID" 2>/dev/null; then
   done
 
   if [ "$_ok" = "1" ]; then
-    echo "[sms-viewer] 已启动，PID=$_NEWPID，端口 $PORT（BIND_ALL=$BIND_ALL）"
+    echo "[sms-webtoolkit] 已启动，PID=$_NEWPID，端口 $PORT（BIND_ALL=$BIND_ALL）"
   else
-    echo "[sms-viewer] 进程已起(PID=$_NEWPID)，但未检测到端口 $PORT，请查看 $LOGFILE"
+    echo "[sms-webtoolkit] 进程已起(PID=$_NEWPID)，但未检测到端口 $PORT，请查看 $LOGFILE"
   fi
 else
-  echo "[sms-viewer] 启动失败，请检查 $LOGFILE"
+  echo "[sms-webtoolkit] 启动失败，请检查 $LOGFILE"
 fi

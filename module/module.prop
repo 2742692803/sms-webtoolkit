@@ -1,6 +1,6 @@
-id=sms_viewer
+id=sms_webtoolkit
 name=SMS WebToolkit 短信网页工具箱
-version=v1.1.0
-versionCode=110
-author=sms-viewer
+version=v1.2.0
+versionCode=120
+author=sms-webtoolkit
 description=在手机本地提供短信查看网页服务。基于 root 权限直接查询 content://sms，不依赖 adb 与 PC。默认端口 8080，局域网可访问，带密码保护（默认 123456，登录后可修改）。
