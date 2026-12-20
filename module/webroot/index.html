@@ -3,62 +3,1096 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>正在打开 SMS WebToolkit…</title>
+<title>短信网页工具箱 · SMS WebToolkit</title>
 <style>
-  :root { color-scheme: light dark; }
-  body {
-    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    min-height: 100vh; margin: 0; padding: 24px; box-sizing: border-box;
-    background: #f5f6fa; color: #24292f; text-align: center;
+  :root {
+    --bg: #f5f6fa; --card: #fff; --border: #e2e5ee;
+    --text: #24292f; --muted: #6b7280; --accent: #2563eb;
+    --accent-soft: #eff6ff; --warn: #b45309;
+    --danger: #b91c1c; --ok: #15803d;
   }
-  @media (prefers-color-scheme: dark) {
-    body { background: #16181d; color: #e6e8ee; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: var(--bg); color: var(--text); }
+  .hidden { display: none !important; }
+
+  input[type=password], input[type=text], select {
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+    font-size: 14px; background: var(--card); outline: none;
   }
-  .card {
-    background: #fff; border: 1px solid #e2e5ee; border-radius: 16px;
-    padding: 32px 28px; max-width: 400px; width: 100%;
+  input:focus, select:focus { border-color: var(--accent); }
+  button { padding: 8px 16px; border: none; border-radius: 8px; font-size: 14px;
+           cursor: pointer; background: var(--accent); color: #fff; }
+  button.secondary { background: #e5e7eb; color: var(--text); }
+  button.dangerBtn { background: #fee2e2; color: var(--danger); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .field input { width: 100%; }
+  .btnFull { width: 100%; padding: 11px; font-size: 15px; }
+  .msg { font-size: 13px; margin-top: 12px; min-height: 18px; }
+  .msg.err { color: var(--danger); }
+  .msg.ok { color: var(--ok); }
+
+  /* ---------- 居中卡片布局（登录 / 连接）---------- */
+  .centerWrap { min-height: 100vh; display: flex; align-items: center;
+                justify-content: center; padding: 24px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+          padding: 32px; width: 100%; max-width: 420px;
+          box-shadow: 0 10px 30px rgba(15,23,42,.06); }
+  .card h1 { font-size: 20px; margin-bottom: 6px; }
+  .card p.sub { color: var(--muted); font-size: 13px; margin-bottom: 22px; line-height: 1.6; }
+  .row2 { display: flex; gap: 12px; }
+  .row2 .col-host { flex: 3; }
+  .row2 .col-port { flex: 1; min-width: 90px; }
+
+  .stepBar { display: flex; align-items: center; gap: 8px; margin-bottom: 20px;
+             font-size: 12px; color: var(--muted); }
+  .stepDot { width: 22px; height: 22px; border-radius: 50%; background: #e5e7eb;
+             display: flex; align-items: center; justify-content: center;
+             font-size: 11px; color: var(--muted); flex-shrink: 0; }
+  .stepDot.on { background: var(--accent); color: #fff; }
+  .stepDot.done { background: #d1fae5; color: var(--ok); }
+  .stepLine { flex: 1; height: 2px; background: #e5e7eb; }
+
+  /* ---------- 设备列表 ---------- */
+  .devList { margin-bottom: 8px; }
+  .devItem { display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+             border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px;
+             transition: border-color .15s; }
+  .devItem:hover { border-color: #c7d2fe; }
+  .devItem.isSel { border-color: var(--accent); background: var(--accent-soft); }
+  .devMain { flex: 1; min-width: 0; }
+  .devTitle { font-size: 14px; font-weight: 500; display: flex;
+              align-items: center; gap: 8px; flex-wrap: wrap; }
+  .devSub { font-size: 12px; color: var(--muted); margin-top: 3px;
+            word-break: break-all; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .dot.on { background: #22c55e; }
+  .dot.off { background: #d1d5db; }
+  .tag { font-size: 10px; padding: 1px 6px; border-radius: 4px;
+         background: #e5e7eb; color: var(--muted); }
+  .tag.tcp { background: #ede9fe; color: #6d28d9; }
+  .tag.usb { background: #dbeafe; color: #1d4ed8; }
+  .devActions { display: flex; gap: 6px; flex-shrink: 0; align-items: center; }
+  .iconBtn { padding: 5px 10px; font-size: 12px; border-radius: 6px; background: #f3f4f6;
+             color: var(--text); }
+  .iconBtn.del { background: #fee2e2; color: var(--danger); }
+  .rootToggle { display: inline-flex; align-items: center; gap: 4px; font-size: 11px;
+                color: var(--muted); cursor: pointer; user-select: none; }
+  .rootToggle input { cursor: pointer; }
+  .rootToggle.on { color: #b45309; font-weight: 600; }
+  .emptyTip { text-align: center; color: var(--muted); font-size: 13px;
+              padding: 20px 0; }
+
+  .divider { display: flex; align-items: center; gap: 10px; margin: 18px 0;
+             color: var(--muted); font-size: 12px; }
+  .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  /* ---------- 主界面 ---------- */
+  header { background: var(--card); border-bottom: 1px solid var(--border);
+           padding: 14px 24px; display: flex; align-items: center;
+           gap: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin-right: auto; }
+  .devChip { display: inline-flex; align-items: center; gap: 8px;
+             background: var(--accent-soft); border: 1px solid #c7d2fe;
+             border-radius: 999px; padding: 5px 12px; font-size: 13px;
+             color: var(--accent); max-width: 240px; }
+  .devChip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #status { font-size: 13px; color: var(--muted); }
+  #status.ok { color: var(--ok); }
+  #status.err { color: var(--danger); }
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 24px; }
+  .controls input[type=text] { min-width: 200px; flex: 1; max-width: 300px; }
+  main { padding: 0 24px 40px; }
+  .summary { font-size: 13px; color: var(--muted); margin: 6px 0 12px; }
+  .tableWrap { background: var(--card); border: 1px solid var(--border);
+               border-radius: 12px; overflow: auto; max-height: 70vh; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  thead th { position: sticky; top: 0; background: #fafafc; text-align: left;
+             padding: 10px 14px; border-bottom: 1px solid var(--border);
+             color: var(--muted); font-weight: 600; white-space: nowrap; z-index: 1; }
+  tbody td { padding: 10px 14px; border-bottom: 1px solid #eef0f5; vertical-align: top; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: #fafbff; }
+  td.id { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  td.addr { min-width: 130px; max-width: 180px; word-break: break-all; font-weight: 500; }
+  .addrNum { display: block; }
+  .addrBadges { display: block; white-space: nowrap; margin-top: 3px; }
+  .addrBadges .badge { margin-left: 0; margin-right: 4px; }
+  td.body { min-width: 320px; max-width: 640px; word-break: break-all; line-height: 1.5; }
+  td.time { white-space: nowrap; color: var(--muted); font-size: 13px; }
+  .tDate, .tTime { display: inline; }
+  .badge { display: inline-block; font-size: 11px; border-radius: 4px; padding: 1px 6px;
+           margin-left: 6px; vertical-align: middle;
+           white-space: nowrap; word-break: keep-all; }
+  .badge.unread { background: #fef3c7; color: var(--warn); }
+  .badge.count { background: #e5e7eb; color: var(--muted); }
+  .badge.unreadCount { background: #fee2e2; color: var(--danger); font-weight: 600; }
+  td.addr .badge { background: var(--accent-soft); color: var(--accent); }
+  .empty { padding: 48px; text-align: center; color: var(--muted); }
+
+  /* ---------- 发送短信区 ---------- */
+  .sendBox { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+             padding: 16px; margin: 0 0 14px; }
+  .sendBox h2 { font-size: 14px; margin-bottom: 12px; display: flex;
+                align-items: center; gap: 8px; }
+  .sendBox h2 .rootTag { font-size: 10px; padding: 2px 7px; border-radius: 4px;
+                         background: #fef3c7; color: #b45309; font-weight: 500; }
+  .sendRow { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+  .sendRow .f-number { flex: 1; min-width: 160px; }
+  .sendRow .f-text { flex: 2; min-width: 200px; }
+  .sendRow .f-btn { flex-shrink: 0; }
+  .sendRow label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  .sendRow input, .sendRow textarea { width: 100%; padding: 9px 11px;
+    border: 1px solid var(--border); border-radius: 8px; font-size: 14px;
+    font-family: inherit; outline: none; }
+  .sendRow input:focus, .sendRow textarea:focus { border-color: var(--accent); }
+  .sendRow textarea { resize: vertical; min-height: 40px; max-height: 120px; }
+  .sendMsg { font-size: 12px; margin-top: 8px; min-height: 16px; }
+  .sendMsg.err { color: var(--danger); }
+  .sendMsg.ok { color: var(--ok); }
+  .sendWarn { font-size: 11px; color: var(--muted); margin-top: 8px; }
+
+  #error { display: none; background: #fef2f2; color: var(--danger); border: 1px solid #fecaca;
+           border-radius: 8px; padding: 10px 14px; margin: 0 24px 12px; font-size: 13px;
+           white-space: pre-wrap; }
+  .foot { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
+
+  /* ---------- 弹窗 ---------- */
+  .modalMask { position: fixed; inset: 0; background: rgba(15,23,42,.45);
+               display: flex; align-items: center; justify-content: center;
+               padding: 20px; z-index: 50; }
+  .modal { background: var(--card); border-radius: 14px; padding: 26px;
+           width: 100%; max-width: 400px; box-shadow: 0 20px 50px rgba(15,23,42,.2); }
+  .modal h2 { font-size: 17px; margin-bottom: 18px; }
+  .modalActions { display: flex; gap: 10px; margin-top: 20px; }
+  .modalActions button { flex: 1; }
+
+  /* ---------- 短信详情弹窗 ---------- */
+  .detailMask { z-index: 60; }
+  .detailModal { max-width: 560px; max-height: 88vh; display: flex; flex-direction: column; }
+  .detailHead { display: flex; align-items: flex-start; gap: 10px;
+                padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+  .detailHead .dTitle { flex: 1; min-width: 0; }
+  .detailHead .dTitle h2 { margin: 0 0 6px; font-size: 17px; }
+  .detailHead .dSub { font-size: 12px; color: var(--muted); display: flex;
+                      gap: 10px; flex-wrap: wrap; }
+  .detailClose { background: none; border: none; font-size: 22px; color: var(--muted);
+                 cursor: pointer; padding: 0 4px; line-height: 1; }
+  .detailClose:hover { color: var(--text); }
+
+  .detailBody { padding: 16px 0; overflow-y: auto; flex: 1; min-height: 120px;
+                background: #f8f9fc; margin: 0 -26px; padding-left: 20px; padding-right: 20px; }
+  .convList { display: flex; flex-direction: column; gap: 12px; }
+  .convRow { display: flex; }
+  .convRow.in  { justify-content: flex-start; }
+  .convRow.out { justify-content: flex-end; }
+  .bubble { max-width: 82%; padding: 10px 13px; border-radius: 14px; font-size: 14px;
+            line-height: 1.55; white-space: pre-wrap; word-break: break-word;
+            cursor: pointer; box-shadow: 0 1px 2px rgba(15,23,42,.05); }
+  .convRow.in .bubble  { background: #fff; border: 1px solid var(--border);
+                         border-bottom-left-radius: 4px; }
+  .convRow.out .bubble { background: #dbeafe; border: 1px solid #bfdbfe;
+                         border-bottom-right-radius: 4px; }
+  .bubble:hover { filter: brightness(.98); }
+  .bubbleMeta { display: none; margin-top: 8px; padding-top: 8px;
+                border-top: 1px dashed rgba(15,23,42,.12); font-size: 11px;
+                color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace;
+                line-height: 1.6; }
+  .bubble.open .bubbleMeta { display: block; }
+  .convTime { text-align: center; font-size: 11px; color: var(--muted); padding: 4px 0; }
+  .convEmpty { text-align: center; color: var(--muted); font-size: 13px; padding: 40px 0; }
+  .convLoading { text-align: center; color: var(--muted); font-size: 13px; padding: 40px 0; }
+
+  .detailMeta { display: none; }
+  .detailFullText { display: none; }
+
+  .replyBox { border-top: 1px solid var(--border); padding-top: 16px; }
+  .replyBox h3 { font-size: 14px; margin-bottom: 10px; }
+  .replyTo { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .replyBox textarea { width: 100%; box-sizing: border-box; padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 8px; font-size: 14px;
+    font-family: inherit; resize: vertical; min-height: 72px; outline: none; }
+  .replyBox textarea:focus { border-color: var(--accent); }
+  .replyActions { display: flex; gap: 10px; margin-top: 10px; align-items: center; }
+  .replyActions .replyMsg { flex: 1; font-size: 12px; }
+  .replyActions .replyMsg.err { color: var(--danger); }
+  .replyActions .replyMsg.ok { color: var(--ok); }
+
+  tbody tr { cursor: pointer; }
+  tbody tr:hover td.body { color: var(--accent); }
+
+  @media (max-width: 640px) {
+    header, .controls { padding-left: 12px; padding-right: 12px; }
+    main { padding: 0 8px 30px; }
+    .card { padding: 24px; }
+
+    /* 表头与内容的 ID 列一起隐藏，避免表头 4 列 / 内容 3 列错位 */
+    .col-id { display: none; }
+
+    /* 窄屏取消最小宽度，避免表格被撑宽导致列错位 */
+    td.addr { min-width: 0; max-width: 110px; }
+    td.body { min-width: 0; max-width: none; }
+    thead th, tbody td { padding: 8px 8px; }
+    table { font-size: 13px; }
+    /* 时间列窄屏拆成两行：日期一行、时分一行，不再撑宽表格 */
+    td.time { font-size: 11px; max-width: 76px; white-space: normal; }
+    .tDate, .tTime { display: block; }
+    .tTime { opacity: .75; }
+
+    /* 发送区在窄屏改为纵向堆叠 */
+    .sendRow .f-number, .sendRow .f-text, .sendRow .f-btn { flex: 1 1 100%; }
+    .sendRow textarea { min-height: 60px; }
+
+    /* 详情弹窗窄屏适配 */
+    .detailModal { max-height: 92vh; }
+    .detailBody { margin: 0 -20px; padding-left: 14px; padding-right: 14px; }
+    .bubble { max-width: 88%; }
   }
-  @media (prefers-color-scheme: dark) {
-    .card { background: #1e2128; border-color: #30333c; }
-  }
-  h1 { font-size: 18px; margin: 0 0 12px; }
-  p { font-size: 13px; line-height: 1.7; color: #6b7280; margin: 0 0 8px; }
-  .spinner {
-    width: 28px; height: 28px; border: 3px solid #d1d5db;
-    border-top-color: #2563eb; border-radius: 50%; margin: 0 auto 18px;
-    animation: spin .8s linear infinite;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  a { color: #2563eb; word-break: break-all; }
-  .btn { display: inline-block; margin-top: 14px; padding: 10px 22px;
-         background: #2563eb; color: #fff; border-radius: 8px;
-         text-decoration: none; font-size: 14px; }
 </style>
 </head>
 <body>
+
+<!-- ==================== 步骤 1：登录 ==================== -->
+<div id="loginView" class="centerWrap">
   <div class="card">
-    <div class="spinner" id="sp"></div>
-    <h1>正在打开短信工具箱…</h1>
-    <p>如果页面没有自动跳转，请点击下方按钮。</p>
-    <a class="btn" id="btn" href="http://127.0.0.1:8080/">手动进入</a>
-    <p id="hint" style="margin-top:16px;font-size:12px;">若打不开，请确认模块已启用并已重启手机。</p>
+    <div class="stepBar">
+      <div class="stepDot on">1</div>
+      <div class="stepLine"></div>
+      <div class="stepDot">2</div>
+      <div class="stepLine"></div>
+      <div class="stepDot">3</div>
+    </div>
+    <h1>📱 短信网页工具箱</h1>
+    <p class="sub">第一步：输入访问密码</p>
+    <form id="loginForm" autocomplete="off">
+      <div class="field">
+        <label for="loginPassword">密码</label>
+        <input id="loginPassword" type="password" placeholder="请输入密码"
+               autocomplete="current-password" autofocus>
+      </div>
+      <button id="loginBtn" class="btnFull" type="submit">下一步</button>
+      <div id="loginMsg" class="msg"></div>
+    </form>
+  </div>
+</div>
+
+<!-- ==================== 步骤 2：连接设备 ==================== -->
+<div id="connectView" class="centerWrap hidden">
+  <div class="card" style="max-width:460px;">
+    <div class="stepBar">
+      <div class="stepDot done">✓</div>
+      <div class="stepLine"></div>
+      <div class="stepDot on">2</div>
+      <div class="stepLine"></div>
+      <div class="stepDot">3</div>
+    </div>
+    <h1>连接设备</h1>
+    <p class="sub">第二步：输入设备 IP 与端口，或从已有设备中选择</p>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <span style="font-size:13px;color:var(--muted);">设备列表</span>
+      <button type="button" id="refreshDevBtn" class="iconBtn">🔄 刷新</button>
+    </div>
+    <div id="devListBox">
+      <div class="devList" id="devList"></div>
+    </div>
+
+    <div class="divider">添加新设备</div>
+
+    <form id="connectForm" autocomplete="off">
+      <div class="field">
+        <label for="devHost">设备 IP 地址</label>
+        <div class="row2">
+          <div class="col-host">
+            <input id="devHost" type="text" placeholder="192.168.1.100" style="width:100%">
+          </div>
+          <div class="col-port">
+            <input id="devPort" type="text" placeholder="5555" style="width:100%"
+                   inputmode="numeric">
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-top:6px;">
+          端口留空默认 5555。手机端需先执行 <code>adb tcpip 5555</code>
+        </div>
+      </div>
+      <button id="connectBtn" class="btnFull" type="submit">连接并进入</button>
+      <div id="connectMsg" class="msg"></div>
+    </form>
+
+    <div style="display:flex;gap:10px;margin-top:18px;">
+      <button type="button" id="backToLogin" class="secondary" style="flex:1;">返回</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 步骤 3：主界面 ==================== -->
+<div id="appView" class="hidden">
+  <header>
+    <h1>📱 短信网页工具箱</h1>
+    <button id="switchDevBtn" class="devChip" title="切换设备">
+      <span id="curDevLabel">未选择设备</span>
+      <span style="opacity:.6">切换</span>
+    </button>
+    <label class="rootToggle" id="rootToggleBtn" title="使用 root 权限执行查询">
+      <input type="checkbox" id="curRootCheck">
+      <span id="curRootTxt">root</span>
+    </label>
+    <span id="status">就绪</span>
+    <button id="changePwBtn" class="secondary">🔑 密码</button>
+    <button id="logoutBtn" class="dangerBtn">退出</button>
+  </header>
+
+  <div class="controls">
+    <button id="refreshBtn" class="secondary">🔄 刷新</button>
+    <input id="keyword" type="text" placeholder="搜索关键词，如：验证码 / 10086">
+    <select id="filter">
+      <option value="all">全部短信</option>
+      <option value="inbox">仅收件箱</option>
+      <option value="unread">仅未读</option>
+    </select>
+    <select id="limit">
+      <option value="50">50 条</option>
+      <option value="100" selected>100 条</option>
+      <option value="300">300 条</option>
+      <option value="1000">1000 条</option>
+    </select>
+    <button id="searchBtn">🔍 查询</button>
   </div>
 
+  <div id="error"></div>
+  <main>
+    <div class="sendBox">
+      <h2>📤 发送短信 <span class="rootTag">root 静默</span></h2>
+      <form id="sendForm" autocomplete="off">
+        <div class="sendRow">
+          <div class="f-number">
+            <label for="sendNumber">收件人</label>
+            <input id="sendNumber" type="text" placeholder="10086 或 +8613800000000">
+          </div>
+          <div class="f-text">
+            <label for="sendText">短信内容</label>
+            <textarea id="sendText" rows="1" placeholder="输入短信内容"></textarea>
+          </div>
+          <div class="f-btn">
+            <button type="submit" id="sendBtn">发送</button>
+          </div>
+        </div>
+        <div id="sendMsg" class="sendMsg"></div>
+        <div class="sendWarn">⚠️ 将真实发出短信，可能产生资费。需设备已 root（su 可用）且插有 SIM 卡。</div>
+      </form>
+    </div>
+
+    <div class="summary" id="summary"></div>
+    <div class="tableWrap">
+      <table>
+        <thead>
+          <tr><th class="col-id">ID</th><th>发件人</th><th>短信内容</th><th>时间</th></tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </main>
+  <div class="foot">数据来源：adb → content://sms</div>
+</div>
+
+<!-- ==================== 改密码弹窗 ==================== -->
+<div id="pwModal" class="modalMask hidden">
+  <div class="modal">
+    <h2>修改密码</h2>
+    <form id="pwForm" autocomplete="off">
+      <div class="field">
+        <label for="oldPw">当前密码</label>
+        <input id="oldPw" type="password" autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label for="newPw">新密码（至少 6 位）</label>
+        <input id="newPw" type="password" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="newPw2">确认新密码</label>
+        <input id="newPw2" type="password" autocomplete="new-password">
+      </div>
+      <div id="pwMsg" class="msg"></div>
+      <div class="modalActions">
+        <button type="button" id="pwCancel" class="secondary">取消</button>
+        <button type="submit" id="pwSubmit">确认修改</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ==================== 短信详情弹窗 ==================== -->
+<div id="detailModal" class="modalMask detailMask hidden">
+  <div class="modal detailModal">
+    <div class="detailHead">
+      <div class="dTitle">
+        <h2 id="dAddr">—</h2>
+        <div class="dSub">
+          <span id="dCount">—</span>
+        </div>
+      </div>
+      <button type="button" id="detailClose" class="detailClose" title="关闭">×</button>
+    </div>
+
+    <div class="detailBody" id="convBody">
+      <div class="convLoading" id="convLoading">加载会话历史…</div>
+      <div class="convList" id="convList"></div>
+    </div>
+
+    <div class="replyBox">
+      <h3>↩️ 回复</h3>
+      <div class="replyTo">收件人：<span id="replyTo">—</span></div>
+      <textarea id="replyText" placeholder="输入回复内容…"></textarea>
+      <div class="replyActions">
+        <span id="replyMsg" class="replyMsg"></span>
+        <button type="button" id="replyBtn">发送回复</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
-  // KernelSU WebUI 中用 iframe 触发跳转，避免部分 WebView 对顶层 location 的限制
-  var URL = 'http://127.0.0.1:8080/';
-  document.getElementById('btn').href = URL;
+// KernelSU WebUI 用 file:// / ksu WebView 加载此页，此时相对 API 不可用。
+// 检测到非 http(s) 协议时，直接跳转到本机服务地址，由服务提供同一份页面。
+(function () {
+  var proto = (window.location.protocol || '').toLowerCase();
+  if (proto !== 'http:' && proto !== 'https:') {
+    var target = 'http://127.0.0.1:8080/';
+    document.addEventListener('DOMContentLoaded', function () {
+      document.body.innerHTML =
+        '<div style="font-family:-apple-system,sans-serif;text-align:center;' +
+        'padding:48px 20px;line-height:1.8">' +
+        '<h1 style="font-size:18px">正在打开短信工具箱…</h1>' +
+        '<p style="font-size:13px;color:#6b7280">若未自动跳转，请点下方链接</p>' +
+        '<a href="' + target + '" style="color:#2563eb;font-size:14px">' + target + '</a>' +
+        '<p style="font-size:12px;color:#6b7280;margin-top:20px">' +
+        '打不开请确认模块已启用并重启手机</p></div>';
+    });
+    window.location.replace(target);
+    return;   // 不再执行后续页面逻辑
+  }
+})();
 
-  // 直接跳转（最可靠）
-  window.location.replace(URL);
+const $ = (id) => document.getElementById(id);
 
-  // 兜底：3 秒后若仍在 WebUI 页，显示手动按钮提示
-  setTimeout(function () {
-    document.getElementById('sp').style.display = 'none';
-    document.getElementById('hint').innerHTML =
-      '若一直停留在此页，说明服务未启动。请确认模块已启用并重启手机。';
-  }, 3000);
+/* ==================== 通用 ==================== */
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
+}
+
+async function api(path, opts) {
+  const r = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts || {}));
+  let data = null;
+  try { data = await r.json(); } catch (_) { data = { ok:false, error:'响应解析失败' }; }
+  if (r.status === 401 && path !== '/api/login') {
+    showLogin();
+    throw new Error(data.error || '未登录');
+  }
+  return { status: r.status, data };
+}
+
+function setMsg(el, text, cls) {
+  el.textContent = text || '';
+  el.className = 'msg' + (cls ? ' ' + cls : '');
+}
+
+/* ==================== 视图切换 ==================== */
+function showLogin() {
+  $('appView').classList.add('hidden');
+  $('connectView').classList.add('hidden');
+  $('loginView').classList.remove('hidden');
+  $('loginPassword').value = '';
+  setTimeout(() => $('loginPassword').focus(), 50);
+}
+
+async function showConnect() {
+  $('loginView').classList.add('hidden');
+  $('appView').classList.add('hidden');
+  $('connectView').classList.remove('hidden');
+  await refreshDeviceList();
+}
+
+async function showApp(serial, model, useRoot) {
+  $('loginView').classList.add('hidden');
+  $('connectView').classList.add('hidden');
+  $('appView').classList.remove('hidden');
+  $('curDevLabel').textContent = model ? `${model} · ${serial}` : serial;
+  setRootUI(useRoot === true);
+  await load();
+}
+
+function setRootUI(on) {
+  $('curRootCheck').checked = on === true;
+  const t = $('rootToggleBtn');
+  t.classList.toggle('on', on === true);
+  $('curRootTxt').textContent = on === true ? 'root 开' : 'root';
+}
+
+/* ==================== 步骤 1：登录 ==================== */
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pw = $('loginPassword').value;
+  const msg = $('loginMsg'), btn = $('loginBtn');
+  if (!pw) return setMsg(msg, '请输入密码', 'err');
+
+  btn.disabled = true;
+  setMsg(msg, '登录中…');
+  try {
+    const { data } = await api('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw })
+    });
+    if (!data.ok) return setMsg(msg, data.error || '登录失败', 'err');
+    setMsg(msg, '');
+    await showConnect();
+  } catch (err) {
+    setMsg(msg, err.message || '网络错误', 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('backToLogin').addEventListener('click', async () => {
+  try { await api('/api/logout', { method: 'POST' }); } catch (_) {}
+  showLogin();
+});
+
+$('refreshDevBtn').addEventListener('click', async () => {
+  const btn = $('refreshDevBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳ 刷新中';
+  await refreshDeviceList();
+  btn.textContent = '🔄 刷新';
+  btn.disabled = false;
+});
+
+/* ==================== 步骤 2：设备列表 ==================== */
+async function refreshDeviceList() {
+  const box = $('devList');
+  box.innerHTML = '<div class="emptyTip">加载中…</div>';
+  try {
+    const { data } = await api('/api/devices');
+    if (!data.ok) throw new Error(data.error);
+    renderDeviceList(data.devices, data.selected);
+  } catch (e) {
+    box.innerHTML = `<div class="emptyTip">${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function renderDeviceList(devices, selected) {
+  const box = $('devList');
+  box.innerHTML = '';
+  if (!devices.length) {
+    box.innerHTML = '<div class="emptyTip">暂无设备，请在下方添加</div>';
+    return;
+  }
+  devices.forEach(d => {
+    const online = d.state === 'device';
+    const isSel = d.serial === selected;
+    const label = d.alias || d.serial;
+    const tagCls = d.type === 'tcp' ? 'tcp' : 'usb';
+    const tagTxt = d.type === 'tcp' ? 'TCP' : '本地';
+    const useRoot = d.useRoot === true;
+
+    const el = document.createElement('div');
+    el.className = 'devItem' + (isSel ? ' isSel' : '');
+    el.innerHTML = `
+      <span class="dot ${online ? 'on' : 'off'}"></span>
+      <div class="devMain">
+        <div class="devTitle">
+          ${escapeHtml(label)}
+          <span class="tag ${tagCls}">${tagTxt}</span>
+          ${useRoot ? '<span class="tag" style="background:#fef3c7;color:#b45309;">root</span>' : ''}
+          ${isSel ? '<span class="tag" style="background:#d1fae5;color:#15803d;">当前</span>' : ''}
+        </div>
+        <div class="devSub">${escapeHtml(d.serial)} · ${online ? '在线' : '离线'}</div>
+      </div>
+      <div class="devActions">
+        <label class="rootToggle ${useRoot ? 'on' : ''}" title="使用 root 权限执行查询">
+          <input type="checkbox" data-act="root" data-serial="${escapeHtml(d.serial)}"
+            ${useRoot ? 'checked' : ''} ${online ? '' : 'disabled'}>
+          root
+        </label>
+        <button class="iconBtn" data-act="use" data-serial="${escapeHtml(d.serial)}"
+          ${online ? '' : 'disabled'}>使用</button>
+        ${d.type === 'tcp' ? `<button class="iconBtn del" data-act="del" data-serial="${escapeHtml(d.serial)}">移除</button>` : ''}
+      </div>`;
+    box.appendChild(el);
+  });
+
+  box.querySelectorAll('button[data-act], input[data-act]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const serial = btn.getAttribute('data-serial');
+      const act = btn.getAttribute('data-act');
+      if (act === 'use') await useDevice(serial);
+      else if (act === 'del') await removeDevice(serial);
+      else if (act === 'root') await toggleRoot(serial, btn.checked);
+    });
+  });
+}
+
+async function useDevice(serial) {
+  const msg = $('connectMsg');
+  setMsg(msg, '正在切换…');
+  try {
+    const { data } = await api('/api/devices/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ serial })
+    });
+    if (!data.ok) return setMsg(msg, data.error || '切换失败', 'err');
+    setMsg(msg, '');
+    const info = await api('/api/device/info').catch(() => ({ data: {} }));
+    await showApp(serial, info.data && info.data.model, info.data && info.data.useRoot);
+  } catch (e) {
+    setMsg(msg, e.message, 'err');
+  }
+}
+
+async function toggleRoot(serial, useRoot) {
+  const msg = $('connectMsg');
+  setMsg(msg, '正在切换 root 模式…');
+  try {
+    const { data } = await api('/api/devices/root', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ serial, useRoot })
+    });
+    if (!data.ok) return setMsg(msg, data.error || '切换失败', 'err');
+    setMsg(msg, '');
+    // 若切换的是当前选中设备，同步主界面状态并刷新
+    const cur = await api('/api/devices').catch(() => ({ data: {} }));
+    if (cur.data && cur.data.selected === serial) {
+      setRootUI(useRoot);
+      if (!$('appView').classList.contains('hidden')) await load();
+    }
+    await refreshDeviceList();
+  } catch (e) {
+    setMsg(msg, e.message, 'err');
+  }
+}
+
+async function removeDevice(serial) {
+  if (!confirm(`确定移除设备 ${serial}？`)) return;
+  setMsg($('connectMsg'), '正在移除…');
+  try {
+    const { data } = await api('/api/devices', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ serial })
+    });
+    if (!data.ok) return setMsg($('connectMsg'), data.error || '移除失败', 'err');
+    setMsg($('connectMsg'), '');
+    await refreshDeviceList();
+  } catch (e) {
+    setMsg($('connectMsg'), e.message, 'err');
+  }
+}
+
+$('connectForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const host = $('devHost').value.trim();
+  const port = $('devPort').value.trim();
+  const msg = $('connectMsg'), btn = $('connectBtn');
+
+  if (!host) return setMsg(msg, '请输入设备 IP 地址', 'err');
+
+  btn.disabled = true;
+  setMsg(msg, '正在连接…');
+  try {
+    const { data } = await api('/api/devices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host, port })
+    });
+    if (!data.ok) return setMsg(msg, data.error || '连接失败', 'err');
+    setMsg(msg, '');
+    const info = await api('/api/device/info').catch(() => ({ data: {} }));
+    // root 模式统一在设备列表中切换，新设备默认非 root
+    await showApp(data.serial, info.data && info.data.model, info.data && info.data.useRoot);
+  } catch (err) {
+    setMsg(msg, err.message || '网络错误', 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ==================== 步骤 3：主界面 ==================== */
+$('switchDevBtn').addEventListener('click', async () => {
+  await showConnect();
+});
+
+// 主界面 header 的 root 开关：切换当前设备的 root 模式
+$('curRootCheck').addEventListener('change', async () => {
+  const useRoot = $('curRootCheck').checked;
+  const serial = $('curDevLabel').textContent;
+  // 从设备列表拿当前选中设备序列号（label 可能含型号前缀，需从后端确认）
+  const cur = await api('/api/devices').catch(() => ({ data: {} }));
+  const curSerial = cur.data && cur.data.selected;
+  if (!curSerial) return;
+  setStatus(useRoot ? '切换 root 模式…' : '关闭 root 模式…');
+  try {
+    const { data } = await api('/api/devices/root', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ serial: curSerial, useRoot })
+    });
+    if (!data.ok) {
+      setRootUI(!useRoot);   // 回滚
+      return setStatus('❌ ' + (data.error || '切换失败'), 'err');
+    }
+    setRootUI(useRoot);
+    await load();
+  } catch (e) {
+    setRootUI(!useRoot);
+    setStatus('❌ ' + e.message, 'err');
+  }
+});
+
+$('logoutBtn').addEventListener('click', async () => {
+  try { await api('/api/logout', { method: 'POST' }); } catch (_) {}
+  showLogin();
+});
+
+/* ---------- 改密码 ---------- */
+function openPwModal() {
+  $('oldPw').value = ''; $('newPw').value = ''; $('newPw2').value = '';
+  setMsg($('pwMsg'), '');
+  $('pwModal').classList.remove('hidden');
+  setTimeout(() => $('oldPw').focus(), 50);
+}
+function closePwModal() { $('pwModal').classList.add('hidden'); }
+$('changePwBtn').addEventListener('click', openPwModal);
+$('pwCancel').addEventListener('click', closePwModal);
+$('pwModal').addEventListener('click', e => {
+  if (e.target === $('pwModal')) closePwModal();
+});
+
+$('pwForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const oldPassword = $('oldPw').value;
+  const newPassword = $('newPw').value;
+  const confirm = $('newPw2').value;
+  const msg = $('pwMsg'), btn = $('pwSubmit');
+  const fail = t => setMsg(msg, t, 'err');
+
+  if (!oldPassword) return fail('请输入当前密码');
+  if (newPassword.length < 6) return fail('新密码至少 6 位');
+  if (newPassword !== confirm) return fail('两次输入不一致');
+  if (newPassword === oldPassword) return fail('不能与当前密码相同');
+
+  btn.disabled = true;
+  setMsg(msg, '提交中…');
+  try {
+    const { data } = await api('/api/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ oldPassword, newPassword })
+    });
+    if (!data.ok) return fail(data.error || '修改失败');
+    setMsg(msg, '密码已修改', 'ok');
+    setTimeout(closePwModal, 1000);
+  } catch (err) {
+    fail(err.message || '网络错误');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ---------- 发送短信 ---------- */
+function setSendMsg(text, cls) {
+  const el = $('sendMsg');
+  el.textContent = text || '';
+  el.className = 'sendMsg' + (cls ? ' ' + cls : '');
+}
+
+$('sendForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const number = $('sendNumber').value.trim();
+  const text = $('sendText').value;
+  const btn = $('sendBtn');
+
+  if (!number) return setSendMsg('请填写收件人', 'err');
+  if (!text) return setSendMsg('请填写短信内容', 'err');
+  if (!confirm(`确认向 ${number} 发送短信？\n\n内容：${text.slice(0, 60)}${text.length > 60 ? '…' : ''}`)) {
+    return;
+  }
+
+  btn.disabled = true;
+  setSendMsg('正在发送…');
+  try {
+    const { data } = await api('/api/sms/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ number, text })
+    });
+    if (!data.ok) return setSendMsg(data.error || '发送失败', 'err');
+    setSendMsg(`✅ 已发送 → ${number}`, 'ok');
+    $('sendText').value = '';
+    // 发送后刷新列表，让已发短信出现在顶部（若有）
+    setTimeout(() => load(), 500);
+  } catch (err) {
+    setSendMsg(err.message || '网络错误', 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ---------- 短信列表 ---------- */
+const tbody = $('tbody');
+function setStatus(t, cls) { $('status').textContent = t; $('status').className = cls || ''; }
+function showError(m) {
+  const el = $('error');
+  if (m) { el.textContent = m; el.style.display = 'block'; }
+  else el.style.display = 'none';
+}
+
+let currentItems = [];   // 当前列表数据，供点击详情时按 id 查找
+
+/** 时间单元格：拆成「日期 / 时分」两段，窄屏由 CSS 换行 */
+function formatTimeCell(dateStr) {
+  const s = String(dateStr || '');
+  const parts = s.split(' ');
+  if (parts.length === 2) {
+    // 去掉秒，缩短显示
+    const hm = parts[1].slice(0, 5);
+    return `<span class="tDate">${escapeHtml(parts[0])}</span>` +
+           `<span class="tTime">${escapeHtml(hm)}</span>`;
+  }
+  return `<span class="tDate">${escapeHtml(s)}</span>`;
+}
+
+function render(items) {
+  currentItems = items;
+  tbody.innerHTML = '';
+  if (!items.length) {
+    // 窄屏时 ID 列被隐藏，空状态实际占 3 列
+    const cols = window.matchMedia('(max-width: 640px)').matches ? 3 : 4;
+    tbody.innerHTML = `<tr><td colspan="${cols}"><div class="empty">📭 没有匹配的短信</div></td></tr>`;
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  items.forEach(it => {
+    // 会话徽章：消息总数、未读数
+    const cnt = it.count > 1 ? `<span class="badge count">${it.count} 条</span>` : '';
+    const unread = it.unread > 0
+      ? `<span class="badge unreadCount">${it.unread} 未读</span>`
+      : '';
+    const tb = it.type === '1' ? '<span class="badge">收件</span>'
+             : it.type === '2' ? '<span class="badge">已发</span>' : '';
+    const tr = document.createElement('tr');
+    tr.className = 'smsRow';
+    tr.setAttribute('data-id', it.id);
+    tr.innerHTML = `
+      <td class="id col-id">${escapeHtml(it.id)}</td>
+      <td class="addr"><span class="addrNum">${escapeHtml(it.address)}</span><span class="addrBadges">${tb}${cnt}</span></td>
+      <td class="body">${escapeHtml(it.body)}${unread}</td>
+      <td class="time">${formatTimeCell(it.date)}</td>`;
+    frag.appendChild(tr);
+  });
+  tbody.appendChild(frag);
+}
+
+/* ---------- 短信详情与回复 ---------- */
+let detailItem = null;
+let convSeq = 0;   // 防止快速切换时旧请求覆盖新会话
+
+async function openDetail(id) {
+  const it = currentItems.find(x => String(x.id) === String(id));
+  if (!it) return;
+  detailItem = it;
+
+  const address = it.address || '';
+  $('dAddr').textContent = address || '(未知号码)';
+  $('dCount').textContent = '加载中…';
+  $('replyTo').textContent = address || '';
+  $('replyText').value = '';
+  setReplyMsg('');
+
+  $('convList').innerHTML = '';
+  $('convLoading').style.display = 'block';
+  $('detailModal').classList.remove('hidden');
+
+  const seq = ++convSeq;
+  try {
+    const q = new URLSearchParams({ address });
+    const { data } = await api('/api/conversation?' + q.toString());
+    if (seq !== convSeq) return;   // 已切换到别的会话，丢弃旧结果
+    if (!data.ok) throw new Error(data.error || '加载失败');
+    renderConversation(data.items);
+    $('dCount').textContent = `${data.count} 条消息`;
+    // 滚动到底部（最新消息）
+    const body = $('convBody');
+    setTimeout(() => { body.scrollTop = body.scrollHeight; }, 50);
+  } catch (e) {
+    if (seq !== convSeq) return;
+    $('convList').innerHTML = `<div class="convEmpty">${escapeHtml(e.message)}</div>`;
+    $('dCount').textContent = '加载失败';
+  } finally {
+    if (seq === convSeq) $('convLoading').style.display = 'none';
+  }
+
+  setTimeout(() => $('replyText').focus(), 60);
+}
+
+function renderConversation(items) {
+  const box = $('convList');
+  box.innerHTML = '';
+  if (!items.length) {
+    box.innerHTML = '<div class="convEmpty">暂无会话记录</div>';
+    return;
+  }
+
+  let lastDay = '';
+  items.forEach(it => {
+    // 日期分隔（同一天只显示一次）
+    const day = (it.date || '').slice(0, 10);
+    if (day && day !== lastDay) {
+      const d = document.createElement('div');
+      d.className = 'convTime';
+      d.textContent = day;
+      box.appendChild(d);
+      lastDay = day;
+    }
+
+    const out = it.type === '2';   // 2 = 已发（我的）
+    const row = document.createElement('div');
+    row.className = 'convRow ' + (out ? 'out' : 'in');
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+
+    // 正文用 textContent 防 XSS；元数据单独一个 div
+    const text = document.createElement('div');
+    text.className = 'bubbleText';
+    text.textContent = it.body || '';
+    bubble.appendChild(text);
+
+    const meta = document.createElement('div');
+    meta.className = 'bubbleMeta';
+    meta.textContent =
+      `ID ${it.id} · ${it.date || ''}\n` +
+      `时间戳 ${it.dateMs || '-'} · ${out ? '已发' : '收件'} · ${it.read === 0 ? '未读' : '已读'}`;
+    bubble.appendChild(meta);
+
+    // 点击气泡展开/收起元数据
+    bubble.addEventListener('click', () => bubble.classList.toggle('open'));
+
+    row.appendChild(bubble);
+    box.appendChild(row);
+  });
+}
+
+function closeDetail() {
+  $('detailModal').classList.add('hidden');
+  detailItem = null;
+  convSeq++;   // 使进行中的会话请求失效
+}
+
+function setReplyMsg(text, cls) {
+  const el = $('replyMsg');
+  el.textContent = text || '';
+  el.className = 'replyMsg' + (cls ? ' ' + cls : '');
+}
+
+// 点击列表行打开详情
+tbody.addEventListener('click', (e) => {
+  const tr = e.target.closest('tr.smsRow');
+  if (tr) openDetail(tr.getAttribute('data-id'));
+});
+
+$('detailClose').addEventListener('click', closeDetail);
+$('detailModal').addEventListener('click', (e) => {
+  if (e.target === $('detailModal')) closeDetail();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('detailModal').classList.contains('hidden')) closeDetail();
+});
+
+$('replyBtn').addEventListener('click', async () => {
+  if (!detailItem) return;
+  const number = (detailItem.address || '').trim();
+  const text = $('replyText').value;
+  if (!number) return setReplyMsg('该短信没有可回复的地址', 'err');
+  if (!text) return setReplyMsg('请输入回复内容', 'err');
+  if (!confirm(`确认回复 ${number}？\n\n内容：${text.slice(0, 60)}${text.length > 60 ? '…' : ''}`)) return;
+
+  $('replyBtn').disabled = true;
+  setReplyMsg('发送中…');
+  try {
+    const { data } = await api('/api/sms/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ number, text })
+    });
+    if (!data.ok) return setReplyMsg(data.error || '发送失败', 'err');
+    setReplyMsg('✅ 已发送', 'ok');
+    $('replyText').value = '';
+    setTimeout(() => { closeDetail(); load(); }, 800);
+  } catch (err) {
+    setReplyMsg(err.message || '网络错误', 'err');
+  } finally {
+    $('replyBtn').disabled = false;
+  }
+});
+
+async function load() {
+  const keyword = $('keyword').value.trim();
+  const filter = $('filter').value;
+  const limit = $('limit').value;
+  $('searchBtn').disabled = true;
+  $('refreshBtn').disabled = true;
+  showError(null);
+  setStatus('查询中…');
+
+  const q = new URLSearchParams({ limit, filter });
+  if (keyword) q.set('keyword', keyword);
+  try {
+    const { data } = await api('/api/sms?' + q.toString());
+    if (!data.ok) throw new Error(data.error || '查询失败');
+    render(data.items);
+    $('summary').textContent =
+      `共 ${data.count} 个会话${keyword ? `（关键词：${keyword}）` : ''}` +
+      `${filter !== 'all' ? `（筛选：${filter}）` : ''} · 设备：${data.device}`;
+    setStatus(`✅ 查询成功 · ${data.count} 条`, 'ok');
+  } catch (e) {
+    showError('查询失败：' + e.message +
+      '\n\n可能原因：1) 设备已离线  2) adb 未安装  3) 设备未授权');
+    setStatus('❌ 查询失败', 'err');
+    $('summary').textContent = '';
+  } finally {
+    $('searchBtn').disabled = false;
+    $('refreshBtn').disabled = false;
+  }
+}
+
+$('searchBtn').addEventListener('click', load);
+$('refreshBtn').addEventListener('click', load);
+$('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
+$('filter').addEventListener('change', load);
+$('limit').addEventListener('change', load);
+
+/* ==================== 启动 ==================== */
+(async function boot() {
+  try {
+    const { data } = await api('/api/auth/status');
+    if (!data.authenticated) return showLogin();
+    // 已登录：看是否已选设备
+    const d = await api('/api/devices').catch(() => ({ data: {} }));
+    if (d.data && d.data.selected) {
+      const info = await api('/api/device/info').catch(() => ({ data: {} }));
+      await showApp(d.data.selected, info.data && info.data.model, info.data && info.data.useRoot);
+    } else {
+      await showConnect();
+    }
+  } catch (_) {
+    showLogin();
+  }
+})();
 </script>
 </body>
 </html>

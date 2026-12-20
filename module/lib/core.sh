@@ -354,8 +354,8 @@ sms_to_conv_json() {
 
 # ---------- 页面 ----------
 send_index() {
-  if [ -f "$MODDIR/web/index.html" ]; then
-    reply_html "200 OK" "$MODDIR/web/index.html"
+  if [ -f "$MODDIR/webroot/index.html" ]; then
+    reply_html "200 OK" "$MODDIR/webroot/index.html"
   else
     reply_text "500 Internal Server Error" "页面文件缺失"
   fi

@@ -24,7 +24,7 @@ SMS WebToolkit 零依赖，无需 `npm install`，直接用 Node 运行即可。
 核对校验和：
 
 ```
-sha256: f8637b9966d3f68dca149e2e618ffe17be07a345c160070ac06b595e1414bff8
+sha256: f4e99352acc7466c2acf7787db7a48aa92d92b2200b81ddcf49563d08e4f1e5f
 ```
 
 > 下面是 **PC 版**的部署说明。

@@ -26,7 +26,7 @@
 核对校验和：
 
 ```
-sha256: f8637b9966d3f68dca149e2e618ffe17be07a345c160070ac06b595e1414bff8
+sha256: f4e99352acc7466c2acf7787db7a48aa92d92b2200b81ddcf49563d08e4f1e5f
 ```
 
 > 另有 [PC 版](https://github.com/2742692803/sms-webtoolkit)：在电脑上运行，用 adb 连接手机。

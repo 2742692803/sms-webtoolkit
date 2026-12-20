@@ -38,7 +38,7 @@ unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2
 
 # 设置权限（webroot 由 KernelSU 自动处理权限与 SELinux context，这里不碰）
 ui_print "- 设置文件权限"
-for d in bin lib assets web META-INF; do
+for d in bin lib assets META-INF; do
   [ -d "$MODPATH/$d" ] && set_perm_recursive "$MODPATH/$d" 0 0 0755 0644 2>/dev/null
 done
 set_perm "$MODPATH/bin/handler.sh" 0 0 0755
