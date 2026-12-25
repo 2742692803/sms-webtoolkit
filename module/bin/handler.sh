@@ -155,6 +155,49 @@ if [ "$PATH_ONLY" = "/api/password" ] && [ "$METHOD" = "POST" ]; then
   exit 0
 fi
 
+# ---------------- 安全入口管理 ----------------
+if [ "$PATH_ONLY" = "/api/entry/status" ] && [ "$METHOD" = "GET" ]; then
+  _en=false; _ev="\"\""
+  [ -n "$SAFE_ENTRY" ] && _en=true && _ev="\"$SAFE_ENTRY\""
+  reply_json "200 OK" "{\"ok\":true,\"enabled\":$_en,\"entry\":$_ev}"
+  exit 0
+fi
+
+if [ "$PATH_ONLY" = "/api/entry" ] && [ "$METHOD" = "POST" ]; then
+  _act=$(json_get "$BODY" "action")
+  _val=$(json_get "$BODY" "value")
+  _old="$SAFE_ENTRY"
+  _new=""
+  case "$_act" in
+    enable)  _new="${_old:-/$(gen_entry_token)}" ;;
+    disable) _new="" ;;
+    rotate)  _new="/$(gen_entry_token)" ;;
+    set)
+      _v=$(printf '%s' "$_val" | sed 's|^/*||; s|/*$||')
+      case "$_v" in
+        ''|*[!A-Za-z0-9_-]*)
+          reply_json "400 Bad Request" '{"ok":false,"error":"入口需为 3–64 位字母、数字、下划线或连字符"}'
+          exit 0 ;;
+      esac
+      if [ "${#_v}" -lt 3 ] || [ "${#_v}" -gt 64 ]; then
+        reply_json "400 Bad Request" '{"ok":false,"error":"入口需为 3–64 位字母、数字、下划线或连字符"}'
+        exit 0
+      fi
+      _new="/$_v"
+      ;;
+    *) reply_json "400 Bad Request" '{"ok":false,"error":"未知操作"}'; exit 0 ;;
+  esac
+
+  save_safe_entry "${_new#/}"
+  SAFE_ENTRY="$_new"
+  _changed=false
+  [ "$_old" != "$_new" ] && _changed=true
+  _en=false; _ev="\"\""
+  [ -n "$SAFE_ENTRY" ] && _en=true && _ev="\"$SAFE_ENTRY\""
+  reply_json "200 OK" "{\"ok\":true,\"enabled\":$_en,\"entry\":$_ev,\"changed\":$_changed}"
+  exit 0
+fi
+
 # ---------------- 设备信息（模块版：本机单设备）----------------
 if [ "$PATH_ONLY" = "/api/device/info" ] && [ "$METHOD" = "GET" ]; then
   _model=$(getprop ro.product.model 2>/dev/null)

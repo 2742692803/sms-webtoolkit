@@ -15,7 +15,7 @@ SMS WebToolkit 零依赖，无需 `npm install`，直接用 Node 运行即可。
 
 > ⚠️ **测试状态**：模块未在完整 Magisk/KernelSU 安装环境中做端到端测试，仅在真机临时目录验证了接口。请自行评估风险。
 
-1. 在 [Releases 页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 `sms-webtoolkit-v1.4.0.zip`
+1. 在 [Releases 页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 `sms-webtoolkit-v1.5.0.zip`
 2. KernelSU / Magisk 管理器 →「模块」→「从本地安装」→ 选择该 zip
 3. 重启手机
 
@@ -24,7 +24,7 @@ SMS WebToolkit 零依赖，无需 `npm install`，直接用 Node 运行即可。
 核对校验和：
 
 ```
-sha256: 7d0d06971abb6ffe25fe1719bcc72c847241e42fdd45f792c680220d64cacc54
+sha256: 32ece1cc10c464f552b62813e1f13e83753e661e103ca006b93ae1841c77bcf5
 ```
 
 > 下面是 **PC 版**的部署说明。
@@ -191,31 +191,25 @@ SAFE_ENTRY=1 node server.js          # 开启随机安全入口
 SAFE_ENTRY=my-secret node server.js  # 自定义安全入口
 ```
 
-### 安全入口（类似 1Panel，默认关闭）
+### 安全入口（类似 1Panel，默认关闭，网页管理）
 
-开启后，访问必须带专属路径，否则一律返回 404，可防止公网扫描器探测服务存在。
+登录后在主页面点右上角「🔒 安全入口」，即可在网页里开启、关闭、重置或自定义入口：
 
-**PC 版**：
+| 操作 | 说明 |
+|------|------|
+| 开启（随机） | 生成 10 位随机入口并持久化到 `DATA_DIR/.entry` |
+| 关闭 | 清空入口，恢复根路径访问 |
+| 重置入口 | 生成新的随机路径，旧地址立即失效 |
+| 自定义 | 输入 3–64 位字母/数字/下划线/连字符 |
 
-```bash
-# 方式一：自动生成随机入口（持久化到 DATA_DIR/.entry，重启不变）
-SAFE_ENTRY=1 node server.js
+入口变化后页面会自动跳转到新地址，需重新登录（Cookie Path 与入口绑定）。
+安卓模块版修改入口时还会自动更新 KernelSU WebUI 跳转地址，WebUI 按钮始终可用。
 
-# 方式二：自定义入口
-SAFE_ENTRY=my-secret-path node server.js
-```
+> 首次启动时也可用环境变量 `SAFE_ENTRY=1` 或 `SAFE_ENTRY=my-secret` 预设入口；
+> 之后以 `.entry` 为准，网页管理的结果在重启后保持。
 
-启动日志会打印完整访问地址：
-
-```
-🔒 安全入口 : /eyu7vpxis4（不带此路径访问一律 404）
-本机访问 : http://127.0.0.1:3000/eyu7vpxis4/
-```
-
-**安卓模块版**：在 `/data/adb/sms-webtoolkit/config.conf` 中设置 `SAFE_ENTRY=1` 或自定义路径后重启手机。安装脚本会自动更新 KernelSU WebUI 跳转地址，点 WebUI 按钮可直接进入。
-
-- 关闭时（默认）行为与之前完全一致，原有链接不受影响
-- 入口路径与 Cookie Path 绑定，换入口等于使旧会话失效
+- 默认关闭，行为与之前完全一致
+- 开启后不带入口前缀的请求一律 404，防公网扫描
 - `.entry` 已加入 `.gitignore`，不会随仓库分发
 
 ---

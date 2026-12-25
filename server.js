@@ -35,45 +35,56 @@ const MAX_BODY = 4096;
 const DEFAULT_ADB_PORT = 5555;
 
 /* ================================================================== */
-/* 安全入口（类似 1Panel，默认关闭）                                     */
+/* 安全入口（类似 1Panel，默认关闭，可在网页管理）                         */
 /* ================================================================== */
-// 默认关闭：不设置 SAFE_ENTRY 时，所有请求按原路径访问。
-// 开启方式（二选一）：
-//   SAFE_ENTRY=1 或 SAFE_ENTRY=auto  → 自动生成随机入口并持久化到 .entry
-//   SAFE_ENTRY=my-secret-path       → 使用自定义入口
-// 开启后，访问必须带 /<入口> 前缀，否则一律 404，防公网扫描。
-function loadSafeEntry() {
-  const raw = (process.env.SAFE_ENTRY || '').trim().replace(/^\/+|\/+$/g, '');
-  if (!raw) return '';   // 默认关闭
+// 以 DATA_DIR/.entry 为唯一真相源；网页修改后写入该文件，重启保持。
+// 首次启动（.entry 不存在）时可用 SAFE_ENTRY 初始化：
+//   SAFE_ENTRY=1          生成随机入口
+//   SAFE_ENTRY=my-secret  自定义入口
+// 默认不设置 → 关闭。
+function generateEntryToken() {
+  const alphabet = 'abcdefghijkmnopqrstuvwxyz23456789';
+  const bytes = crypto.randomBytes(10);
+  let token = '';
+  for (let i = 0; i < bytes.length; i++) token += alphabet[bytes[i] % alphabet.length];
+  return token;
+}
 
+function saveSafeEntry(token) {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(ENTRY_FILE, token || '', { mode: 0o600 });
+  } catch (e) {
+    console.warn(`[entry] 保存失败: ${e.message}`);
+    throw new Error('保存安全入口失败，请检查 DATA_DIR 权限');
+  }
+}
+
+function loadSafeEntry() {
+  // 已存在 .entry 时直接采用（含明确关闭的空串）
+  try {
+    const saved = fs.readFileSync(ENTRY_FILE, 'utf8').trim().replace(/^\/+|\/+$/g, '');
+    if (saved === '') return '';
+    if (/^[A-Za-z0-9_-]{3,64}$/.test(saved)) return '/' + saved;
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.warn(`[entry] 读取失败: ${e.message}`);
+  }
+  const raw = (process.env.SAFE_ENTRY || '').trim().replace(/^\/+|\/+$/g, '');
+  if (!raw) return '';
   if (raw === '1' || raw === 'auto' || raw === 'true') {
-    try {
-      const saved = fs.readFileSync(ENTRY_FILE, 'utf8').trim().replace(/^\/+|\/+$/g, '');
-      if (/^[A-Za-z0-9_-]{3,64}$/.test(saved)) return '/' + saved;
-    } catch (e) {
-      if (e.code !== 'ENOENT') console.warn(`[entry] 读取失败: ${e.message}`);
-    }
-    const alphabet = 'abcdefghijkmnopqrstuvwxyz23456789';
-    const bytes = crypto.randomBytes(10);
-    let token = '';
-    for (let i = 0; i < bytes.length; i++) token += alphabet[bytes[i] % alphabet.length];
-    try {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(ENTRY_FILE, token, { mode: 0o600 });
-    } catch (e) {
-      console.warn(`[entry] 保存失败: ${e.message}`);
-    }
+    const token = generateEntryToken();
+    saveSafeEntry(token);
     return '/' + token;
   }
-
   if (!/^[A-Za-z0-9_-]{3,64}$/.test(raw)) {
     console.error('[entry] SAFE_ENTRY 仅允许字母、数字、下划线、连字符，长度 3–64');
     process.exit(1);
   }
+  saveSafeEntry(raw);
   return '/' + raw;
 }
 
-const SAFE_ENTRY = loadSafeEntry();
+let SAFE_ENTRY = loadSafeEntry();
 
 /* ================================================================== */
 /* 密码与凭证                                                          */
@@ -739,6 +750,59 @@ const server = http.createServer(async (req, res) => {
       dropOtherSessions(token);
       console.log(`[auth] 密码已更新（来源 IP: ${clientIp(req)}）`);
       return sendJson(res, 200, { ok: true });
+    }
+
+    /* ---------- 安全入口管理 ---------- */
+
+    if (p === '/api/entry/status' && req.method === 'GET') {
+      return sendJson(res, 200, {
+        ok: true, enabled: !!SAFE_ENTRY, entry: SAFE_ENTRY || ''
+      });
+    }
+
+    if (p === '/api/entry' && req.method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+
+      const action = typeof body.action === 'string' ? body.action : '';
+      const oldEntry = SAFE_ENTRY;
+      let nextEntry = '';
+
+      switch (action) {
+        case 'enable':
+          nextEntry = '/' + (oldEntry ? oldEntry.slice(1) : generateEntryToken());
+          break;
+        case 'disable':
+          nextEntry = '';
+          break;
+        case 'rotate':
+          nextEntry = '/' + generateEntryToken();
+          break;
+        case 'set': {
+          const val = (typeof body.value === 'string' ? body.value : '')
+            .trim().replace(/^\/+|\/+$/g, '');
+          if (!/^[A-Za-z0-9_-]{3,64}$/.test(val)) {
+            return sendJson(res, 400, {
+              ok: false, error: '入口需为 3–64 位字母、数字、下划线或连字符'
+            });
+          }
+          nextEntry = '/' + val;
+          break;
+        }
+        default:
+          return sendJson(res, 400, { ok: false, error: '未知操作' });
+      }
+
+      saveSafeEntry(nextEntry === '' ? '' : nextEntry.slice(1));
+      SAFE_ENTRY = nextEntry;
+      console.log(`[entry] 安全入口已更新: ${SAFE_ENTRY || '(关闭)'}（来源 IP: ${clientIp(req)}）`);
+      return sendJson(res, 200, {
+        ok: true,
+        enabled: !!SAFE_ENTRY,
+        entry: SAFE_ENTRY,
+        changed: oldEntry !== SAFE_ENTRY
+      });
     }
 
     /* ---------- 设备管理 ---------- */

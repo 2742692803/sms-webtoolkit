@@ -159,6 +159,28 @@
            white-space: pre-wrap; }
   .foot { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
 
+  /* ---------- 设备面板（与短信同页）---------- */
+  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+           margin-bottom: 14px; }
+  .panelHead { display: flex; align-items: center; justify-content: space-between;
+               padding: 10px 16px; border-bottom: 1px solid var(--border);
+               font-size: 14px; font-weight: 600; }
+  .panelHead .devLabel { font-size: 12px; font-weight: 400; color: var(--accent);
+                         margin-left: 10px; }
+  #devPanelBody { padding: 12px 16px 16px; }
+  #devPanelBody.collapsed { display: none; }
+  #devPanelBody .sendRow { margin-top: 8px; }
+
+  /* 安全入口弹窗 */
+  .entryStatus { background: #fafafc; border: 1px solid var(--border); border-radius: 10px;
+                 padding: 12px 14px; font-size: 13px; line-height: 1.7; margin-bottom: 16px; }
+  .entryStatus code { background: #eef2ff; color: #3730a3; padding: 2px 6px;
+                      border-radius: 4px; word-break: break-all; }
+  .entryActions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .entryActions button { flex: 1; min-width: 100px; }
+  .entryCustom { display: flex; gap: 8px; align-items: center; }
+  .entryCustom input { flex: 1; }
+
   /* ---------- 弹窗 ---------- */
   .modalMask { position: fixed; inset: 0; background: rgba(15,23,42,.45);
                display: flex; align-items: center; justify-content: center;
@@ -254,115 +276,87 @@
 </head>
 <body>
 
-<!-- ==================== 步骤 1：登录 ==================== -->
+<!-- ==================== 登录 ==================== -->
 <div id="loginView" class="centerWrap">
   <div class="card">
-    <div class="stepBar">
-      <div class="stepDot on">1</div>
-      <div class="stepLine"></div>
-      <div class="stepDot">2</div>
-      <div class="stepLine"></div>
-      <div class="stepDot">3</div>
-    </div>
     <h1>📱 短信网页工具箱</h1>
-    <p class="sub">第一步：输入访问密码</p>
+    <p class="sub">请输入访问密码</p>
     <form id="loginForm" autocomplete="off">
       <div class="field">
         <label for="loginPassword">密码</label>
         <input id="loginPassword" type="password" placeholder="请输入密码"
                autocomplete="current-password" autofocus>
       </div>
-      <button id="loginBtn" class="btnFull" type="submit">下一步</button>
+      <button id="loginBtn" class="btnFull" type="submit">登录</button>
       <div id="loginMsg" class="msg"></div>
     </form>
   </div>
 </div>
 
-<!-- ==================== 步骤 2：连接设备 ==================== -->
-<div id="connectView" class="centerWrap hidden">
-  <div class="card" style="max-width:460px;">
-    <div class="stepBar">
-      <div class="stepDot done">✓</div>
-      <div class="stepLine"></div>
-      <div class="stepDot on">2</div>
-      <div class="stepLine"></div>
-      <div class="stepDot">3</div>
-    </div>
-    <h1>连接设备</h1>
-    <p class="sub">第二步：输入设备 IP 与端口，或从已有设备中选择</p>
-
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-      <span style="font-size:13px;color:var(--muted);">设备列表</span>
-      <button type="button" id="refreshDevBtn" class="iconBtn">🔄 刷新</button>
-    </div>
-    <div id="devListBox">
-      <div class="devList" id="devList"></div>
-    </div>
-
-    <div class="divider">添加新设备</div>
-
-    <form id="connectForm" autocomplete="off">
-      <div class="field">
-        <label for="devHost">设备 IP 地址</label>
-        <div class="row2">
-          <div class="col-host">
-            <input id="devHost" type="text" placeholder="192.168.1.100" style="width:100%">
-          </div>
-          <div class="col-port">
-            <input id="devPort" type="text" placeholder="5555" style="width:100%"
-                   inputmode="numeric">
-          </div>
-        </div>
-        <div style="font-size:12px;color:var(--muted);margin-top:6px;">
-          端口留空默认 5555。手机端需先执行 <code>adb tcpip 5555</code>
-        </div>
-      </div>
-      <button id="connectBtn" class="btnFull" type="submit">连接</button>
-      <div id="connectMsg" class="msg"></div>
-    </form>
-
-    <div style="display:flex;gap:10px;margin-top:18px;">
-      <button type="button" id="backToLogin" class="secondary" style="flex:1;">返回登录</button>
-      <button type="button" id="changePwBtn" class="secondary" style="flex:1;">🔑 修改密码</button>
-    </div>
-  </div>
-</div>
-
-<!-- ==================== 步骤 3：主界面 ==================== -->
+<!-- ==================== 主页面（设备管理 + 短信） ==================== -->
 <div id="appView" class="hidden">
   <header>
     <h1>📱 短信网页工具箱</h1>
-    <button id="switchDevBtn" class="devChip" title="切换设备">
-      <span id="curDevLabel">未选择设备</span>
-      <span style="opacity:.6">切换</span>
-    </button>
-    <label class="rootToggle" id="rootToggleBtn" title="使用 root 权限执行查询">
-      <input type="checkbox" id="curRootCheck">
-      <span id="curRootTxt">root</span>
-    </label>
     <span id="status">就绪</span>
-    <button id="changePwBtnMain" class="secondary">🔑 密码</button>
+    <button id="entryBtn" class="secondary">🔒 安全入口</button>
+    <button id="changePwBtn" class="secondary">🔑 密码</button>
     <button id="logoutBtn" class="dangerBtn">退出</button>
   </header>
 
-  <div class="controls">
-    <input id="keyword" type="text" placeholder="搜索关键词，如：验证码 / 10086">
-    <select id="filter">
-      <option value="all">全部短信</option>
-      <option value="inbox">仅收件箱</option>
-      <option value="unread">仅未读</option>
-    </select>
-    <select id="limit">
-      <option value="50">50 条</option>
-      <option value="100" selected>100 条</option>
-      <option value="300">300 条</option>
-      <option value="1000">1000 条</option>
-    </select>
-    <button id="searchBtn">🔍 查询</button>
-  </div>
-
-  <div id="error"></div>
   <main>
+    <!-- 设备管理面板 -->
+    <section class="panel devPanel">
+      <div class="panelHead">
+        <span>📱 设备管理 <span id="curDevLabel" class="devLabel">未选择设备</span></span>
+        <button type="button" id="toggleDevPanel" class="iconBtn">收起</button>
+      </div>
+      <div id="devPanelBody">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span style="font-size:12px;color:var(--muted);">设备列表（点「使用」切换当前设备）</span>
+          <button type="button" id="refreshDevBtn" class="iconBtn">🔄 刷新</button>
+        </div>
+        <div class="devList" id="devList"></div>
+
+        <div class="divider">添加新设备</div>
+        <form id="connectForm" autocomplete="off">
+          <div class="sendRow">
+            <div class="f-number">
+              <label for="devHost">设备 IP 地址</label>
+              <input id="devHost" type="text" placeholder="192.168.1.100">
+            </div>
+            <div class="f-text">
+              <label for="devPort">端口（留空默认 5555）</label>
+              <input id="devPort" type="text" placeholder="5555" inputmode="numeric">
+            </div>
+            <div class="f-btn">
+              <button type="submit" id="connectBtn">连接</button>
+            </div>
+          </div>
+          <div id="connectMsg" class="msg"></div>
+          <div class="sendWarn">手机端需先执行 <code>adb tcpip 5555</code>；连接后请在上方列表点「使用」进入该设备。</div>
+        </form>
+      </div>
+    </section>
+
+    <!-- 短信查询与发送 -->
+    <div class="controls">
+      <input id="keyword" type="text" placeholder="搜索关键词，如：验证码 / 10086">
+      <select id="filter">
+        <option value="all">全部短信</option>
+        <option value="inbox">仅收件箱</option>
+        <option value="unread">仅未读</option>
+      </select>
+      <select id="limit">
+        <option value="50">50 条</option>
+        <option value="100" selected>100 条</option>
+        <option value="300">300 条</option>
+        <option value="1000">1000 条</option>
+      </select>
+      <button id="searchBtn">🔍 查询</button>
+    </div>
+
+    <div id="error"></div>
+
     <div class="sendBox">
       <h2>📤 发送短信 <span class="rootTag">root 静默</span></h2>
       <form id="sendForm" autocomplete="off">
@@ -423,6 +417,27 @@
   </div>
 </div>
 
+<!-- ==================== 安全入口管理弹窗 ==================== -->
+<div id="entryModal" class="modalMask hidden">
+  <div class="modal">
+    <h2>🔒 安全入口</h2>
+    <div class="entryStatus" id="entryStatus">加载中…</div>
+    <div class="entryActions">
+      <button type="button" id="entryEnableBtn" class="secondary">开启（随机）</button>
+      <button type="button" id="entryDisableBtn" class="secondary">关闭</button>
+      <button type="button" id="entryRotateBtn" class="secondary">重置入口</button>
+    </div>
+    <div class="entryCustom">
+      <input id="entryCustomVal" type="text" placeholder="自定义入口（3-64位字母数字）">
+      <button type="button" id="entrySetBtn">设置</button>
+    </div>
+    <div id="entryMsg" class="msg"></div>
+    <div class="modalActions">
+      <button type="button" id="entryCancel" class="secondary">关闭窗口</button>
+    </div>
+  </div>
+</div>
+
 <!-- ==================== 短信详情弹窗 ==================== -->
 <div id="detailModal" class="modalMask detailMask hidden">
   <div class="modal detailModal">
@@ -454,8 +469,8 @@
 </div>
 
 <script>
-// KernelSU WebUI 用 file:// / ksu WebView 加载此页，此时相对 API 不可用。
-// 检测到非 http(s) 协议时，直接跳转到本机服务地址，由服务提供同一份页面。
+// KernelSU WebUI 用 file:// 加载此页，相对 API 不可用。
+// 检测到非 http(s) 协议时跳转到本机服务；安全入口由安装/管理时写入目标地址。
 (function () {
   var proto = (window.location.protocol || '').toLowerCase();
   if (proto !== 'http:' && proto !== 'https:') {
@@ -471,10 +486,12 @@
         '打不开请确认模块已启用并重启手机</p></div>';
     });
     window.location.replace(target);
-    return;   // 不再执行后续页面逻辑
+    return;
   }
 })();
 
+// 安全入口前缀由后端注入；未启用时为空串，行为不变
+const SAFE_ENTRY = window.__SAFE_ENTRY__ || '';
 const $ = (id) => document.getElementById(id);
 
 /* ==================== 通用 ==================== */
@@ -483,9 +500,6 @@ function escapeHtml(s) {
     '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
   }[c]));
 }
-
-// 安全入口前缀由后端注入；未启用时为空串，行为不变
-const SAFE_ENTRY = window.__SAFE_ENTRY__ || '';
 
 async function api(path, opts) {
   const full = path.startsWith('/api/') ? SAFE_ENTRY + path : path;
@@ -507,36 +521,20 @@ function setMsg(el, text, cls) {
 /* ==================== 视图切换 ==================== */
 function showLogin() {
   $('appView').classList.add('hidden');
-  $('connectView').classList.add('hidden');
   $('loginView').classList.remove('hidden');
   $('loginPassword').value = '';
   setTimeout(() => $('loginPassword').focus(), 50);
 }
 
-async function showConnect() {
+// 登录后进入唯一主页面（设备管理 + 短信同页）
+async function showMain() {
   $('loginView').classList.add('hidden');
-  $('appView').classList.add('hidden');
-  $('connectView').classList.remove('hidden');
-  await refreshDeviceList();
-}
-
-async function showApp(serial, model, useRoot) {
-  $('loginView').classList.add('hidden');
-  $('connectView').classList.add('hidden');
   $('appView').classList.remove('hidden');
-  $('curDevLabel').textContent = model ? `${model} · ${serial}` : serial;
-  setRootUI(useRoot === true);
+  await refreshDeviceList();
   await load();
 }
 
-function setRootUI(on) {
-  $('curRootCheck').checked = on === true;
-  const t = $('rootToggleBtn');
-  t.classList.toggle('on', on === true);
-  $('curRootTxt').textContent = on === true ? 'root 开' : 'root';
-}
-
-/* ==================== 步骤 1：登录 ==================== */
+/* ==================== 登录 ==================== */
 $('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const pw = $('loginPassword').value;
@@ -553,17 +551,12 @@ $('loginForm').addEventListener('submit', async (e) => {
     });
     if (!data.ok) return setMsg(msg, data.error || '登录失败', 'err');
     setMsg(msg, '');
-    await showConnect();
+    await showMain();
   } catch (err) {
     setMsg(msg, err.message || '网络错误', 'err');
   } finally {
     btn.disabled = false;
   }
-});
-
-$('backToLogin').addEventListener('click', async () => {
-  try { await api('/api/logout', { method: 'POST' }); } catch (_) {}
-  showLogin();
 });
 
 $('refreshDevBtn').addEventListener('click', async () => {
@@ -582,6 +575,7 @@ async function refreshDeviceList() {
   try {
     const { data } = await api('/api/devices');
     if (!data.ok) throw new Error(data.error);
+    $('curDevLabel').textContent = data.selected ? `当前：${data.selected}` : '未选择设备';
     renderDeviceList(data.devices, data.selected);
   } catch (e) {
     box.innerHTML = `<div class="emptyTip">${escapeHtml(e.message)}</div>`;
@@ -650,9 +644,10 @@ async function useDevice(serial) {
       body: JSON.stringify({ serial })
     });
     if (!data.ok) return setMsg(msg, data.error || '切换失败', 'err');
-    setMsg(msg, '');
-    const info = await api('/api/device/info').catch(() => ({ data: {} }));
-    await showApp(serial, info.data && info.data.model, info.data && info.data.useRoot);
+    setMsg(msg, '已切换到 ' + serial, 'ok');
+    // 同页刷新设备列表与短信列表，不跳转
+    await refreshDeviceList();
+    await load();
   } catch (e) {
     setMsg(msg, e.message, 'err');
   }
@@ -669,12 +664,8 @@ async function toggleRoot(serial, useRoot) {
     });
     if (!data.ok) return setMsg(msg, data.error || '切换失败', 'err');
     setMsg(msg, '');
-    // 若切换的是当前选中设备，同步主界面状态并刷新
     const cur = await api('/api/devices').catch(() => ({ data: {} }));
-    if (cur.data && cur.data.selected === serial) {
-      setRootUI(useRoot);
-      if (!$('appView').classList.contains('hidden')) await load();
-    }
+    if (cur.data && cur.data.selected === serial) await load();
     await refreshDeviceList();
   } catch (e) {
     setMsg(msg, e.message, 'err');
@@ -725,36 +716,12 @@ $('connectForm').addEventListener('submit', async (e) => {
   }
 });
 
-/* ==================== 步骤 3：主界面 ==================== */
-$('switchDevBtn').addEventListener('click', async () => {
-  await showConnect();
-});
-
-// 主界面 header 的 root 开关：切换当前设备的 root 模式
-$('curRootCheck').addEventListener('change', async () => {
-  const useRoot = $('curRootCheck').checked;
-  const serial = $('curDevLabel').textContent;
-  // 从设备列表拿当前选中设备序列号（label 可能含型号前缀，需从后端确认）
-  const cur = await api('/api/devices').catch(() => ({ data: {} }));
-  const curSerial = cur.data && cur.data.selected;
-  if (!curSerial) return;
-  setStatus(useRoot ? '切换 root 模式…' : '关闭 root 模式…');
-  try {
-    const { data } = await api('/api/devices/root', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serial: curSerial, useRoot })
-    });
-    if (!data.ok) {
-      setRootUI(!useRoot);   // 回滚
-      return setStatus('❌ ' + (data.error || '切换失败'), 'err');
-    }
-    setRootUI(useRoot);
-    await load();
-  } catch (e) {
-    setRootUI(!useRoot);
-    setStatus('❌ ' + e.message, 'err');
-  }
+/* ==================== 主界面 ==================== */
+// 设备面板折叠/展开
+$('toggleDevPanel').addEventListener('click', () => {
+  const body = $('devPanelBody');
+  body.classList.toggle('collapsed');
+  $('toggleDevPanel').textContent = body.classList.contains('collapsed') ? '展开' : '收起';
 });
 
 $('logoutBtn').addEventListener('click', async () => {
@@ -771,7 +738,6 @@ function openPwModal() {
 }
 function closePwModal() { $('pwModal').classList.add('hidden'); }
 $('changePwBtn').addEventListener('click', openPwModal);
-$('changePwBtnMain').addEventListener('click', openPwModal);
 $('pwCancel').addEventListener('click', closePwModal);
 $('pwModal').addEventListener('click', e => {
   if (e.target === $('pwModal')) closePwModal();
@@ -1077,19 +1043,84 @@ $('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') load(); }
 $('filter').addEventListener('change', load);
 $('limit').addEventListener('change', load);
 
+/* ==================== 安全入口管理 ==================== */
+function openEntryModal() {
+  $('entryMsg').textContent = '';
+  $('entryModal').classList.remove('hidden');
+  refreshEntryStatus();
+}
+
+function closeEntryModal() { $('entryModal').classList.add('hidden'); }
+$('entryBtn').addEventListener('click', openEntryModal);
+$('entryCancel').addEventListener('click', closeEntryModal);
+$('entryModal').addEventListener('click', e => {
+  if (e.target === $('entryModal')) closeEntryModal();
+});
+
+async function refreshEntryStatus() {
+  try {
+    const { data } = await api('/api/entry/status');
+    if (!data.ok) throw new Error(data.error || '获取失败');
+    if (data.enabled) {
+      const full = location.origin + data.entry + '/';
+      $('entryStatus').innerHTML =
+        '状态：<b style="color:#15803d">已启用</b><br>' +
+        '安全入口：<code>' + escapeHtml(data.entry) + '</code><br>' +
+        '完整地址：<code>' + escapeHtml(full) + '</code><br>' +
+        '<span style="color:var(--muted)">不带此路径访问一律 404。</span>';
+    } else {
+      $('entryStatus').innerHTML =
+        '状态：<b>未启用（默认）</b><br>' +
+        '<span style="color:var(--muted)">当前任何路径均可访问。开启后将生成随机入口，可有效防止公网扫描。</span>';
+    }
+  } catch (e) {
+    $('entryStatus').textContent = '获取状态失败：' + e.message;
+  }
+}
+
+async function changeEntry(action, value) {
+  const msg = $('entryMsg');
+  setMsg(msg, '处理中…');
+  try {
+    const { data } = await api('/api/entry', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, value })
+    });
+    if (!data.ok) return setMsg(msg, data.error || '操作失败', 'err');
+    if (!data.changed) {
+      setMsg(msg, '入口未变化', 'ok');
+      await refreshEntryStatus();
+      return;
+    }
+    // 入口变化后 Cookie Path 改变，需跳转到新地址重新登录
+    const target = location.origin + (data.entry || '') + '/';
+    setMsg(msg, '已更新，正在跳转…', 'ok');
+    setTimeout(() => { location.href = target; }, 600);
+  } catch (e) {
+    setMsg(msg, e.message || '网络错误', 'err');
+  }
+}
+
+$('entryEnableBtn').addEventListener('click', () => changeEntry('enable'));
+$('entryDisableBtn').addEventListener('click', () => changeEntry('disable'));
+$('entryRotateBtn').addEventListener('click', () => {
+  if (confirm('重置入口会生成新的随机路径，旧地址将立即失效，确定继续？')) {
+    changeEntry('rotate');
+  }
+});
+$('entrySetBtn').addEventListener('click', () => {
+  const val = $('entryCustomVal').value.trim();
+  if (!val) return setMsg($('entryMsg'), '请输入自定义入口', 'err');
+  changeEntry('set', val);
+});
+
 /* ==================== 启动 ==================== */
 (async function boot() {
   try {
     const { data } = await api('/api/auth/status');
     if (!data.authenticated) return showLogin();
-    // 已登录：看是否已选设备
-    const d = await api('/api/devices').catch(() => ({ data: {} }));
-    if (d.data && d.data.selected) {
-      const info = await api('/api/device/info').catch(() => ({ data: {} }));
-      await showApp(d.data.selected, info.data && info.data.model, info.data && info.data.useRoot);
-    } else {
-      await showConnect();
-    }
+    await showMain();
   } catch (_) {
     showLogin();
   }

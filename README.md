@@ -24,7 +24,7 @@
 
 > ⚠️ **测试状态**：模块未在完整 Magisk/KernelSU 安装环境中做端到端测试，仅在真机临时目录验证了接口。请自行评估风险。
 
-1. 前往 **[Releases 发布页面](https://github.com/2742692803/sms-webtoolkit/releases)** 下载 `sms-webtoolkit-v1.4.0.zip`
+1. 前往 **[Releases 发布页面](https://github.com/2742692803/sms-webtoolkit/releases)** 下载 `sms-webtoolkit-v1.5.0.zip`
 2. 打开 KernelSU / Magisk 管理器 →「模块」→「从本地安装」→ 选择该 zip
 3. 重启手机
 
@@ -33,7 +33,7 @@
 > 下载后请核对校验和：
 >
 > ```
-> sha256: 7d0d06971abb6ffe25fe1719bcc72c847241e42fdd45f792c680220d64cacc54
+> sha256: 32ece1cc10c464f552b62813e1f13e83753e661e103ca006b93ae1841c77bcf5
 > ```
 
 ## 快速上手（PC 版）
@@ -106,16 +106,9 @@ SAFE_ENTRY=1 node server.js   # 开启随机安全入口
 
 ### 安全入口（类似 1Panel，默认关闭）
 
-开启后必须带专属路径访问，否则一律 404，防止公网扫描：
-
-```bash
-SAFE_ENTRY=1 node server.js          # 自动生成随机路径并持久化
-SAFE_ENTRY=my-secret node server.js  # 自定义路径
-```
-
-启动日志会打印完整地址，例如 `http://127.0.0.1:3000/eyu7vpxis4/`。
-安卓模块版在 `config.conf` 中设置 `SAFE_ENTRY` 后重启即可，WebUI 按钮会自动跟随。
-详见 [DEPLOY.md](DEPLOY.md)。
+登录后点主页面右上角「🔒 安全入口」，在网页里开启/关闭/重置/自定义入口。
+开启后必须带专属路径访问，否则一律 404，防止公网扫描。
+入口变化后自动跳转到新地址并重新登录，详见 [DEPLOY.md](DEPLOY.md)。
 
 ## 部署
 

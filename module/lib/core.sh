@@ -355,21 +355,45 @@ sms_to_conv_json() {
 # ---------- 安全入口（默认关闭）----------
 # 配置 SAFE_ENTRY=1 或 SAFE_ENTRY=自定义路径 后启用
 load_safe_entry() {
-  SAFE_ENTRY=""
-  . "$DATA_DIR/config.conf" 2>/dev/null || true
-  case "$SAFE_ENTRY" in
-    1|auto|true)
-      if [ -f "$DATA_DIR/.entry" ]; then
-        SAFE_ENTRY=$(cat "$DATA_DIR/.entry" 2>/dev/null | tr -d '\r\n')
-      else
+  # 以 .entry 为唯一真相源（网页管理写入）；默认空=关闭
+  if [ -f "$DATA_DIR/.entry" ]; then
+    SAFE_ENTRY=$(cat "$DATA_DIR/.entry" 2>/dev/null | tr -d '\r\n')
+    case "$SAFE_ENTRY" in
+      ''|*[!A-Za-z0-9_-]*) SAFE_ENTRY="" ;;
+    esac
+  else
+    # 首次启动：config.conf 里的 SAFE_ENTRY=1 生成随机入口，或自定义
+    SAFE_ENTRY=""
+    . "$DATA_DIR/config.conf" 2>/dev/null || true
+    case "$SAFE_ENTRY" in
+      1|auto|true)
         SAFE_ENTRY=$(od -An -N10 -tx1 /dev/urandom | tr -d ' \n' | cut -c1-10)
         printf '%s\n' "$SAFE_ENTRY" > "$DATA_DIR/.entry" 2>/dev/null
         chmod 600 "$DATA_DIR/.entry" 2>/dev/null
-      fi
-      ;;
-    ''|*[!A-Za-z0-9_-]*) SAFE_ENTRY="" ;;
-  esac
+        ;;
+      ''|*[!A-Za-z0-9_-]*) SAFE_ENTRY="" ;;
+      *) printf '%s\n' "$SAFE_ENTRY" > "$DATA_DIR/.entry" 2>/dev/null
+         chmod 600 "$DATA_DIR/.entry" 2>/dev/null ;;
+    esac
+  fi
   [ -n "$SAFE_ENTRY" ] && SAFE_ENTRY="/$SAFE_ENTRY"
+}
+
+gen_entry_token() {
+  od -An -N10 -tx1 /dev/urandom | tr -d ' \n' | cut -c1-10
+}
+
+# 保存安全入口，并同步更新 WebUI 跳转地址
+save_safe_entry() {
+  _sse_val="$1"
+  printf '%s\n' "$_sse_val" > "$DATA_DIR/.entry" 2>/dev/null
+  chmod 600 "$DATA_DIR/.entry" 2>/dev/null
+  _sse_target="http://127.0.0.1:8080/"
+  [ -n "$_sse_val" ] && _sse_target="http://127.0.0.1:8080/$_sse_val/"
+  if [ -f "$MODDIR/webroot/index.html" ]; then
+    sed -i "s|http://127.0.0.1:8080/[A-Za-z0-9_-]*/|$_sse_target|g" \
+      "$MODDIR/webroot/index.html" 2>/dev/null
+  fi
 }
 
 # ---------- 页面 ----------

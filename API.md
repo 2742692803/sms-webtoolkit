@@ -103,6 +103,47 @@ curl -s -b "$COOKIE" -X POST "$BASE/api/password" \
   -d '{"oldPassword":"123456","newPassword":"mynewpass"}'
 ```
 
+### `GET /api/entry/status`
+
+查询安全入口状态（需登录）。
+
+```bash
+curl -s -b "$COOKIE" "$BASE/api/entry/status"
+```
+
+```json
+{"ok": true, "enabled": false, "entry": ""}
+```
+
+### `POST /api/entry`
+
+管理安全入口（需登录）。入口变化后 Cookie Path 随之改变，需重新登录。
+
+| `action` | 说明 |
+|----------|------|
+| `enable` | 开启（若未启用则生成随机入口） |
+| `disable` | 关闭，恢复根路径访问 |
+| `rotate` | 重置为新的随机入口 |
+| `set` | 自定义入口，需提供 `value`（3–64 位字母/数字/下划线/连字符） |
+
+```bash
+# 开启随机入口
+curl -s -b "$COOKIE" -X POST "$BASE/api/entry" \
+  -H "Content-Type: application/json" -d '{"action":"enable"}'
+
+# 自定义入口
+curl -s -b "$COOKIE" -X POST "$BASE/api/entry" \
+  -H "Content-Type: application/json" -d '{"action":"set","value":"my-secret"}'
+
+# 关闭
+curl -s -b "$COOKIE" -X POST "$BASE/api/entry" \
+  -H "Content-Type: application/json" -d '{"action":"disable"}'
+```
+
+```json
+{"ok": true, "enabled": true, "entry": "/eyu7vpxis4", "changed": true}
+```
+
 ---
 
 ## 二、设备

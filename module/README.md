@@ -21,12 +21,12 @@
 
 👉 **[Releases 发布页面下载](https://github.com/2742692803/sms-webtoolkit/releases)**
 
-最新版本：`sms-webtoolkit-v1.4.0.zip`（约 17 KB）
+最新版本：`sms-webtoolkit-v1.5.0.zip`（约 17 KB）
 
 核对校验和：
 
 ```
-sha256: 7d0d06971abb6ffe25fe1719bcc72c847241e42fdd45f792c680220d64cacc54
+sha256: 32ece1cc10c464f552b62813e1f13e83753e661e103ca006b93ae1841c77bcf5
 ```
 
 > 另有 [PC 版](https://github.com/2742692803/sms-webtoolkit)：在电脑上运行，用 adb 连接手机。
@@ -36,7 +36,7 @@ sha256: 7d0d06971abb6ffe25fe1719bcc72c847241e42fdd45f792c680220d64cacc54
 
 > 💡 安装脚本会自动检测并移除旧版模块（`sms_viewer`），无需手动卸载。旧配置也会自动迁移到新数据目录。
 
-1. 从发布页面下载 `sms-webtoolkit-v1.4.0.zip`
+1. 从发布页面下载 `sms-webtoolkit-v1.5.0.zip`
 2. 打开 KernelSU / Magisk 管理器
 3. 「模块」→「从本地安装」→ 选择 zip
 4. 重启手机
@@ -65,11 +65,11 @@ http://<手机局域网IP>:8080      # 同一 WiFi 下的其它设备
 ```sh
 PORT=8080        # 监听端口
 BIND_ALL=1       # 1=局域网可访问，0=仅本机
-SAFE_ENTRY=      # 安全入口，默认空=关闭；设为 1 自动生成随机路径，或自定义路径
+SAFE_ENTRY=      # 安全入口，默认空=关闭（建议直接在网页里管理）
 ```
 
-启用 `SAFE_ENTRY` 后，访问必须带 `/<入口>` 前缀，否则 404，可防止公网扫描。
-安装/重启时会自动更新 KernelSU WebUI 跳转地址，点 WebUI 按钮即可直接进入。
+安全入口可在网页右上角「🔒 安全入口」中开启/关闭/重置/自定义，
+模块会自动更新 KernelSU WebUI 跳转地址，点 WebUI 按钮始终可用。
 
 修改后需重启服务或重启手机：
 
