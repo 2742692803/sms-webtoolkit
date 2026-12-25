@@ -100,14 +100,21 @@
   /* ---------- 主界面 ---------- */
   header { background: var(--card); border-bottom: 1px solid var(--border);
            padding: 14px 24px; display: flex; align-items: center;
-           gap: 12px; flex-wrap: wrap; }
+           gap: 12px; flex-wrap: wrap;
+           /* 隔离重绘，避免手机浏览器在状态文案变化时留下按钮残影 */
+           contain: layout paint; }
   header h1 { font-size: 18px; margin-right: auto; }
+  .headActions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .headActions button { flex-shrink: 0; }
   .devChip { display: inline-flex; align-items: center; gap: 8px;
              background: var(--accent-soft); border: 1px solid #c7d2fe;
              border-radius: 999px; padding: 5px 12px; font-size: 13px;
              color: var(--accent); max-width: 240px; }
   .devChip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #status { font-size: 13px; color: var(--muted); }
+  /* 固定宽度：查询中/查询成功的文案长度不同，不能让 header 发生重排 */
+  #status { font-size: 13px; color: var(--muted);
+            flex: 0 0 160px; min-width: 160px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #status.ok { color: var(--ok); }
   #status.err { color: var(--danger); }
   .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 24px; }
@@ -260,6 +267,10 @@
 
   @media (max-width: 640px) {
     header, .controls { padding-left: 12px; padding-right: 12px; }
+    /* 窄屏：标题与状态同一行，按钮组独占下一行靠右；各部分宽度恒定，查询中不重排 */
+    header h1 { font-size: 16px; }
+    #status { flex: 0 0 128px; min-width: 128px; font-size: 12px; text-align: right; }
+    .headActions { flex: 1 0 100%; justify-content: flex-end; }
     main { padding: 0 8px 30px; }
     .card { padding: 24px; }
 
@@ -311,9 +322,11 @@
   <header>
     <h1>📱 短信网页工具箱</h1>
     <span id="status">就绪</span>
-    <button id="entryBtn" class="secondary">🔒 安全入口</button>
-    <button id="changePwBtn" class="secondary">🔑 密码</button>
-    <button id="logoutBtn" class="dangerBtn">退出</button>
+    <div class="headActions">
+      <button id="entryBtn" class="secondary">🔒 安全入口</button>
+      <button id="changePwBtn" class="secondary">🔑 密码</button>
+      <button id="logoutBtn" class="dangerBtn">退出</button>
+    </div>
   </header>
 
   <main>
