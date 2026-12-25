@@ -11,6 +11,10 @@ SMS WebToolkit 提供 HTTP JSON API，可用 `curl` 等命令行工具直接调�
 | 项 | 说明 |
 |----|------|
 | 默认地址 | `http://127.0.0.1:3000`（模块版 `http://127.0.0.1:8080`） |
+| 安全入口 | 默认关闭；开启 `SAFE_ENTRY` 后所有路径前需加 `/<入口>`，否则 404 |
+
+> 若开启了安全入口，下文所有 URL 都需加上入口前缀，例如：
+> `http://127.0.0.1:3000/eyu7vpxis4/api/login`。
 | 数据格式 | JSON（`POST` 请求体为 JSON，需带 `Content-Type: application/json`） |
 | 认证方式 | 登录后下发 `sms_session` Cookie（httpOnly），后续请求携带该 Cookie |
 | 会话有效期 | 12 小时 |

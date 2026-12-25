@@ -463,8 +463,12 @@ function escapeHtml(s) {
   }[c]));
 }
 
+// 安全入口前缀由后端注入；未启用时为空串，行为不变
+const SAFE_ENTRY = window.__SAFE_ENTRY__ || '';
+
 async function api(path, opts) {
-  const r = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts || {}));
+  const full = path.startsWith('/api/') ? SAFE_ENTRY + path : path;
+  const r = await fetch(full, Object.assign({ credentials: 'same-origin' }, opts || {}));
   let data = null;
   try { data = await r.json(); } catch (_) { data = { ok:false, error:'响应解析失败' }; }
   if (r.status === 401 && path !== '/api/login') {

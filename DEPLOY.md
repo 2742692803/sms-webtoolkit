@@ -15,7 +15,7 @@ SMS WebToolkit 零依赖，无需 `npm install`，直接用 Node 运行即可。
 
 > ⚠️ **测试状态**：模块未在完整 Magisk/KernelSU 安装环境中做端到端测试，仅在真机临时目录验证了接口。请自行评估风险。
 
-1. 在 [Releases 页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 `sms-webtoolkit-v1.3.0.zip`
+1. 在 [Releases 页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 `sms-webtoolkit-v1.4.0.zip`
 2. KernelSU / Magisk 管理器 →「模块」→「从本地安装」→ 选择该 zip
 3. 重启手机
 
@@ -24,7 +24,7 @@ SMS WebToolkit 零依赖，无需 `npm install`，直接用 Node 运行即可。
 核对校验和：
 
 ```
-sha256: f4e99352acc7466c2acf7787db7a48aa92d92b2200b81ddcf49563d08e4f1e5f
+sha256: 7d0d06971abb6ffe25fe1719bcc72c847241e42fdd45f792c680220d64cacc54
 ```
 
 > 下面是 **PC 版**的部署说明。
@@ -180,13 +180,43 @@ auth_basic_user_file /etc/nginx/.htpasswd-sms;
 | `HOST` | `0.0.0.0` | 监听地址。`127.0.0.1` = 仅本机 |
 | `DATA_DIR` | 项目目录 | 凭证与设备清单存放位置 |
 | `ADB_DEVICE` | 空 | 预置设备，格式 `IP:端口` |
+| `SAFE_ENTRY` | 空（关闭） | 安全入口，见下节 |
 
 示例：
 
 ```bash
 PORT=8080 HOST=127.0.0.1 node server.js
 ADB_DEVICE=192.168.1.50:5555 node server.js
+SAFE_ENTRY=1 node server.js          # 开启随机安全入口
+SAFE_ENTRY=my-secret node server.js  # 自定义安全入口
 ```
+
+### 安全入口（类似 1Panel，默认关闭）
+
+开启后，访问必须带专属路径，否则一律返回 404，可防止公网扫描器探测服务存在。
+
+**PC 版**：
+
+```bash
+# 方式一：自动生成随机入口（持久化到 DATA_DIR/.entry，重启不变）
+SAFE_ENTRY=1 node server.js
+
+# 方式二：自定义入口
+SAFE_ENTRY=my-secret-path node server.js
+```
+
+启动日志会打印完整访问地址：
+
+```
+🔒 安全入口 : /eyu7vpxis4（不带此路径访问一律 404）
+本机访问 : http://127.0.0.1:3000/eyu7vpxis4/
+```
+
+**安卓模块版**：在 `/data/adb/sms-webtoolkit/config.conf` 中设置 `SAFE_ENTRY=1` 或自定义路径后重启手机。安装脚本会自动更新 KernelSU WebUI 跳转地址，点 WebUI 按钮可直接进入。
+
+- 关闭时（默认）行为与之前完全一致，原有链接不受影响
+- 入口路径与 Cookie Path 绑定，换入口等于使旧会话失效
+- `.entry` 已加入 `.gitignore`，不会随仓库分发
 
 ---
 

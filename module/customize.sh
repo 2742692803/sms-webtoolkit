@@ -61,12 +61,31 @@ if [ ! -f "$DATA_DIR/config.conf" ]; then
 PORT=8080
 # BIND_ALL: 1=局域网可访问  0=仅本机(127.0.0.1)
 BIND_ALL=1
+# SAFE_ENTRY: 安全入口（默认空=关闭）
+# 设为 1 自动生成随机入口；或设为自定义路径如 my-secret
+# 启用后必须带 /<入口> 访问，否则 404
+SAFE_ENTRY=
 EOF
   chmod 600 "$DATA_DIR/config.conf" 2>/dev/null
   ui_print "- 已生成默认配置：端口 8080，局域网可访问"
 fi
 
+# 若启用了安全入口，更新 WebUI 跳转地址，使 KSU 按钮直接跳到正确入口
+. "$DATA_DIR/config.conf" 2>/dev/null || true
+_ENTRY=""
+case "$SAFE_ENTRY" in
+  1|auto|true)
+    [ -f "$DATA_DIR/.entry" ] && _ENTRY=$(cat "$DATA_DIR/.entry" 2>/dev/null | tr -d '\r\n')
+    ;;
+  [A-Za-z0-9_-]*) _ENTRY="$SAFE_ENTRY" ;;
+esac
+if [ -n "$_ENTRY" ]; then
+  sed -i "s|http://127.0.0.1:8080/|http://127.0.0.1:8080/$_ENTRY/|g" \
+    "$MODPATH/webroot/index.html" 2>/dev/null
+  ui_print "- 安全入口已启用：/$_ENTRY"
+fi
+
 ui_print "- 安装完成"
 ui_print "- 默认密码 123456，请登录后立即修改"
-ui_print "- 访问地址：http://<手机IP>:8080"
+ui_print "- 访问地址：http://<手机IP>:8080${_ENTRY:+/$_ENTRY}"
 ui_print "- 控制脚本：$MODPATH/bin/start.sh / stop.sh"

@@ -352,10 +352,39 @@ sms_to_conv_json() {
   '
 }
 
+# ---------- 安全入口（默认关闭）----------
+# 配置 SAFE_ENTRY=1 或 SAFE_ENTRY=自定义路径 后启用
+load_safe_entry() {
+  SAFE_ENTRY=""
+  . "$DATA_DIR/config.conf" 2>/dev/null || true
+  case "$SAFE_ENTRY" in
+    1|auto|true)
+      if [ -f "$DATA_DIR/.entry" ]; then
+        SAFE_ENTRY=$(cat "$DATA_DIR/.entry" 2>/dev/null | tr -d '\r\n')
+      else
+        SAFE_ENTRY=$(od -An -N10 -tx1 /dev/urandom | tr -d ' \n' | cut -c1-10)
+        printf '%s\n' "$SAFE_ENTRY" > "$DATA_DIR/.entry" 2>/dev/null
+        chmod 600 "$DATA_DIR/.entry" 2>/dev/null
+      fi
+      ;;
+    ''|*[!A-Za-z0-9_-]*) SAFE_ENTRY="" ;;
+  esac
+  [ -n "$SAFE_ENTRY" ] && SAFE_ENTRY="/$SAFE_ENTRY"
+}
+
 # ---------- 页面 ----------
 send_index() {
   if [ -f "$MODDIR/webroot/index.html" ]; then
-    reply_html "200 OK" "$MODDIR/webroot/index.html"
+    # 注入安全入口前缀，供前端拼接 API 路径
+    if [ -n "$SAFE_ENTRY" ]; then
+      _tmp_html="$DATA_DIR/index.$$.html"
+      sed "s|<head>|<head><script>window.__SAFE_ENTRY__=\"$SAFE_ENTRY\";</script>|" \
+        "$MODDIR/webroot/index.html" > "$_tmp_html"
+      reply_html "200 OK" "$_tmp_html"
+      rm -f "$_tmp_html" 2>/dev/null
+    else
+      reply_html "200 OK" "$MODDIR/webroot/index.html"
+    fi
   else
     reply_text "500 Internal Server Error" "页面文件缺失"
   fi

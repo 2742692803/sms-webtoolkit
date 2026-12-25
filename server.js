@@ -26,12 +26,54 @@ const DATA_DIR = process.env.DATA_DIR || WEB_ROOT;
 
 const AUTH_FILE = path.join(DATA_DIR, '.auth.json');
 const DEVICES_FILE = path.join(DATA_DIR, '.devices.json');
+const ENTRY_FILE = path.join(DATA_DIR, '.entry');
 const DEFAULT_PASSWORD = '123456';
 const MIN_PASSWORD_LEN = 6;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const COOKIE_NAME = 'sms_session';
 const MAX_BODY = 4096;
 const DEFAULT_ADB_PORT = 5555;
+
+/* ================================================================== */
+/* 安全入口（类似 1Panel，默认关闭）                                     */
+/* ================================================================== */
+// 默认关闭：不设置 SAFE_ENTRY 时，所有请求按原路径访问。
+// 开启方式（二选一）：
+//   SAFE_ENTRY=1 或 SAFE_ENTRY=auto  → 自动生成随机入口并持久化到 .entry
+//   SAFE_ENTRY=my-secret-path       → 使用自定义入口
+// 开启后，访问必须带 /<入口> 前缀，否则一律 404，防公网扫描。
+function loadSafeEntry() {
+  const raw = (process.env.SAFE_ENTRY || '').trim().replace(/^\/+|\/+$/g, '');
+  if (!raw) return '';   // 默认关闭
+
+  if (raw === '1' || raw === 'auto' || raw === 'true') {
+    try {
+      const saved = fs.readFileSync(ENTRY_FILE, 'utf8').trim().replace(/^\/+|\/+$/g, '');
+      if (/^[A-Za-z0-9_-]{3,64}$/.test(saved)) return '/' + saved;
+    } catch (e) {
+      if (e.code !== 'ENOENT') console.warn(`[entry] 读取失败: ${e.message}`);
+    }
+    const alphabet = 'abcdefghijkmnopqrstuvwxyz23456789';
+    const bytes = crypto.randomBytes(10);
+    let token = '';
+    for (let i = 0; i < bytes.length; i++) token += alphabet[bytes[i] % alphabet.length];
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(ENTRY_FILE, token, { mode: 0o600 });
+    } catch (e) {
+      console.warn(`[entry] 保存失败: ${e.message}`);
+    }
+    return '/' + token;
+  }
+
+  if (!/^[A-Za-z0-9_-]{3,64}$/.test(raw)) {
+    console.error('[entry] SAFE_ENTRY 仅允许字母、数字、下划线、连字符，长度 3–64');
+    process.exit(1);
+  }
+  return '/' + raw;
+}
+
+const SAFE_ENTRY = loadSafeEntry();
 
 /* ================================================================== */
 /* 密码与凭证                                                          */
@@ -586,9 +628,18 @@ async function buildDeviceList(session) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  const p = url.pathname;
+  let p = url.pathname;
 
   try {
+    // 安全入口拦截：开启时，不带入口前缀的请求一律 404（不泄露任何服务信息）
+    if (SAFE_ENTRY) {
+      if (p !== SAFE_ENTRY && !p.startsWith(SAFE_ENTRY + '/')) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('404 Not Found');
+      }
+      p = p.slice(SAFE_ENTRY.length) || '/';
+    }
+
     /* ---------- 公开接口 ---------- */
 
     if (p === '/api/auth/status' && req.method === 'GET') {
@@ -629,7 +680,7 @@ const server = http.createServer(async (req, res) => {
       attempts.delete(ip);
       const token = createSession(ip);
       res.setHeader('Set-Cookie',
-        `${COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`);
+        `${COOKIE_NAME}=${token}; Path=${SAFE_ENTRY || "/"}; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -637,6 +688,9 @@ const server = http.createServer(async (req, res) => {
         (req.method === 'GET' || req.method === 'HEAD')) {
       return fs.readFile(path.join(WEB_ROOT, 'index.html'), (e, data) => {
         if (e) { res.writeHead(500); return res.end('index.html 读取失败\n'); }
+        // 注入安全入口前缀，供前端拼接 API 路径；关闭时为空串
+        const inject = `<script>window.__SAFE_ENTRY__=${JSON.stringify(SAFE_ENTRY)};</script>`;
+        const html = data.toString('utf8').replace('<head>', '<head>' + inject);
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store',
@@ -644,7 +698,7 @@ const server = http.createServer(async (req, res) => {
           'X-Frame-Options': 'DENY',
           'Referrer-Policy': 'no-referrer'
         });
-        res.end(data);
+        res.end(html);
       });
     }
 
@@ -659,7 +713,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/logout' && req.method === 'POST') {
       sessions.delete(token);
       res.setHeader('Set-Cookie',
-        `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+        `${COOKIE_NAME}=; Path=${SAFE_ENTRY || "/"}; HttpOnly; SameSite=Strict; Max-Age=0`);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -1095,10 +1149,16 @@ server.listen(PORT, HOST, () => {
   console.log('SMS WebToolkit 已启动');
   console.log(`  监听地址 : ${HOST}:${PORT}`);
   if (HOST === '0.0.0.0') {
-    console.log(`  本机访问 : http://127.0.0.1:${PORT}`);
-    for (const ip of lanIps()) console.log(`  局域网访问: http://${ip}:${PORT}`);
+    const suffix = SAFE_ENTRY || '';
+    console.log(`  本机访问 : http://127.0.0.1:${PORT}${suffix}/`);
+    for (const ip of lanIps()) console.log(`  局域网访问: http://${ip}:${PORT}${suffix}/`);
   } else {
-    console.log(`  访问地址 : http://${HOST}:${PORT}`);
+    console.log(`  访问地址 : http://${HOST}:${PORT}${SAFE_ENTRY || ''}/`);
+  }
+  if (SAFE_ENTRY) {
+    console.log(`  🔒 安全入口 : ${SAFE_ENTRY}（不带此路径访问一律 404）`);
+  } else {
+    console.log('  ℹ️  安全入口 : 未启用（可用 SAFE_ENTRY=1 开启）');
   }
   if (AUTH.isDefault) console.log(`  ⚠️  当前使用默认密码 ${DEFAULT_PASSWORD}`);
   const n = DEVICE_STORE.devices.length;
