@@ -27,7 +27,8 @@ const DATA_DIR = process.env.DATA_DIR || WEB_ROOT;
 const AUTH_FILE = path.join(DATA_DIR, '.auth.json');
 const DEVICES_FILE = path.join(DATA_DIR, '.devices.json');
 const ENTRY_FILE = path.join(DATA_DIR, '.entry');
-const API_TOKEN_FILE = path.join(DATA_DIR, '.api_token');
+const API_TOKENS_FILE = path.join(DATA_DIR, '.api_tokens');
+const API_TOKEN_FILE = path.join(DATA_DIR, '.api_token'); // 兼容旧版单 token
 const DEFAULT_PASSWORD = '123456';
 const MIN_PASSWORD_LEN = 6;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -36,44 +37,55 @@ const MAX_BODY = 4096;
 const DEFAULT_ADB_PORT = 5555;
 
 /* ================================================================== */
-/* API Token（网页登录后随机生成，外部调用 API 必须携带）                   */
+/* API Token（网页登录后随机生成，支持多个；外部调用 API 必须携带其一）      */
 /* ================================================================== */
-// 以 DATA_DIR/.api_token 为唯一真相源；默认空（未启用），网页端点「随机生成」后生效。
 function generateApiToken() {
   return crypto.randomBytes(24).toString('hex');
 }
 
-function saveApiToken(token) {
+function saveApiTokens(tokens) {
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(API_TOKEN_FILE, token || '', { mode: 0o600 });
+    fs.writeFileSync(API_TOKENS_FILE,
+      tokens.join('\n') + (tokens.length ? '\n' : ''), { mode: 0o600 });
+    try { fs.unlinkSync(API_TOKEN_FILE); } catch (_) {}
   } catch (e) {
     console.warn(`[token] 保存失败: ${e.message}`);
     throw new Error('保存 API Token 失败，请检查 DATA_DIR 权限');
   }
 }
 
-function loadApiToken() {
-  try {
-    const saved = fs.readFileSync(API_TOKEN_FILE, 'utf8').trim();
-    return /^[A-Za-z0-9_-]{16,128}$/.test(saved) ? saved : '';
-  } catch (e) {
-    if (e.code !== 'ENOENT') console.warn(`[token] 读取失败: ${e.message}`);
+function loadApiTokens() {
+  const out = [];
+  for (const file of [API_TOKENS_FILE, API_TOKEN_FILE]) {
+    try {
+      for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+        const t = line.trim();
+        if (/^[A-Za-z0-9_-]{16,128}$/.test(t) && !out.includes(t)) out.push(t);
+      }
+    } catch (e) {
+      if (e.code !== 'ENOENT') console.warn(`[token] 读取 ${file} 失败: ${e.message}`);
+    }
   }
-  return '';
+  if (out.length) saveApiTokens(out); // 自动迁移旧单 token 文件
+  return out;
 }
 
-let API_TOKEN = loadApiToken();
+let API_TOKENS = loadApiTokens();
 
 /** 校验请求携带的 API Token（Authorization: Bearer <token> 或 X-API-Token） */
 function hasValidApiToken(req) {
-  if (!API_TOKEN) return false;
+  if (!API_TOKENS.length) return false;
   const auth = req.headers.authorization || '';
   const candidate = auth.startsWith('Bearer ')
     ? auth.slice(7).trim()
     : String(req.headers['x-api-token'] || '').trim();
-  if (!candidate || candidate.length !== API_TOKEN.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(API_TOKEN));
+  if (!candidate) return false;
+  for (const t of API_TOKENS) {
+    if (t.length === candidate.length &&
+        crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(t))) return true;
+  }
+  return false;
 }
 
 /* ================================================================== */
@@ -782,23 +794,37 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/token/status' && req.method === 'GET') {
       if (!session || session.api) return sendJson(res, 401, { ok: false, error: '请在网页登录后管理 API Token' });
-      return sendJson(res, 200, { ok: true, enabled: !!API_TOKEN, token: API_TOKEN });
+      return sendJson(res, 200, { ok: true, tokens: API_TOKENS });
     }
 
-    if (p === '/api/token/rotate' && req.method === 'POST') {
+    if ((p === '/api/token/create' || p === '/api/token/rotate') && req.method === 'POST') {
       if (!session || session.api) return sendJson(res, 401, { ok: false, error: '请在网页登录后管理 API Token' });
-      API_TOKEN = generateApiToken();
-      saveApiToken(API_TOKEN);
-      console.log(`[token] 已重新生成 API Token（来源 IP: ${clientIp(req)}）`);
-      return sendJson(res, 200, { ok: true, enabled: true, token: API_TOKEN });
+      const t = generateApiToken();
+      API_TOKENS.push(t);
+      saveApiTokens(API_TOKENS);
+      console.log(`[token] 已新增 API Token（共 ${API_TOKENS.length} 个，来源 IP: ${clientIp(req)}）`);
+      return sendJson(res, 200, { ok: true, token: t, tokens: API_TOKENS });
     }
 
-    if (p === '/api/token/disable' && req.method === 'POST') {
+    if (p === '/api/token/delete' && req.method === 'POST') {
       if (!session || session.api) return sendJson(res, 401, { ok: false, error: '请在网页登录后管理 API Token' });
-      API_TOKEN = '';
-      saveApiToken('');
-      console.log(`[token] 已清空 API Token（来源 IP: ${clientIp(req)}）`);
-      return sendJson(res, 200, { ok: true, enabled: false, token: '' });
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+      const t = typeof body.token === 'string' ? body.token.trim() : '';
+      const before = API_TOKENS.length;
+      API_TOKENS = API_TOKENS.filter(x => x !== t);
+      saveApiTokens(API_TOKENS);
+      console.log(`[token] 已删除 ${before - API_TOKENS.length} 个 API Token（剩余 ${API_TOKENS.length} 个）`);
+      return sendJson(res, 200, { ok: true, removed: before - API_TOKENS.length, tokens: API_TOKENS });
+    }
+
+    if ((p === '/api/token/disable' || p === '/api/token/clear') && req.method === 'POST') {
+      if (!session || session.api) return sendJson(res, 401, { ok: false, error: '请在网页登录后管理 API Token' });
+      API_TOKENS = [];
+      saveApiTokens(API_TOKENS);
+      console.log(`[token] 已清空全部 API Token（来源 IP: ${clientIp(req)}）`);
+      return sendJson(res, 200, { ok: true, tokens: [] });
     }
 
     /* ---------- 安全入口管理 ---------- */
@@ -1304,7 +1330,7 @@ server.listen(PORT, HOST, () => {
   } else {
     console.log('  ℹ️  安全入口 : 未启用（可用 SAFE_ENTRY=1 开启）');
   }
-  console.log(`  🔑 API Token : ${API_TOKEN ? '已启用（网页登录后管理）' : '未生成（网页登录后点「API Token」生成）'}`);
+  console.log(`  🔑 API Token : ${API_TOKENS.length ? `已启用 ${API_TOKENS.length} 个（网页登录后管理）` : '未生成（网页登录后点「API Token」生成）'}`);
   if (AUTH.isDefault) console.log(`  ⚠️  当前使用默认密码 ${DEFAULT_PASSWORD}`);
   const n = DEVICE_STORE.devices.length;
   if (n) console.log(`  已保存设备: ${n} 个`);

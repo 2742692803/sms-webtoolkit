@@ -105,8 +105,7 @@ SAFE_ENTRY=1 node server.js   # 开启随机安全入口
 
 ### API Token（与安全入口共存）
 
-登录后点右上角「API Token」→「随机生成」，外部程序调用 `/api/*` 时带上
-`Authorization: Bearer <token>` 或 `X-API-Token: <token>` 即可，**无需关心安全入口**。
+登录后点右上角「API Token」可随机生成**多个** token，逐条删除或一键清空，每条都附带可复制的 `curl` 测试命令。外部程序调用 `/api/*` 时带上任一 `Authorization: Bearer <token>` 或 `X-API-Token: <token>`，**无需关心安全入口**。
 详见 [API.md](API.md)。
 
 ## 部署

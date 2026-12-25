@@ -183,6 +183,12 @@ public class MainActivity extends Activity {
         return "http://127.0.0.1:" + port;
     }
 
+    /** 浏览器打开使用的完整地址：配置了安全入口时带上 /<entry>/ */
+    private String webUrl() {
+        String entry = prefs.getString("entry", "").trim().replaceAll("^/+|/+$", "");
+        return webOrigin() + "/" + (entry.isEmpty() ? "" : entry + "/");
+    }
+
     private int loadPort() {
         try {
             int p = Integer.parseInt(prefs.getString("port", "8080"));
@@ -201,7 +207,7 @@ public class MainActivity extends Activity {
                         ? (running ? "✅ root 已授权 · 服务运行中" : "✅ root 已授权 · 服务未启动")
                         : "⚠️ 未获得 root 权限 · 可先点「⚙ 配置」");
                 statusView.setTextColor(rootOk ? 0xFF15803D : 0xFFB45309);
-                infoView.setText("访问地址：" + (running ? webOrigin() + "/" : "（服务未运行）") +
+                infoView.setText("访问地址：" + (running ? webUrl() : "（服务未运行）") +
                         "\n监听范围：" + (bindAll ? "所有网卡 0.0.0.0:" + port : "仅本机 127.0.0.1:" + port) +
                         "\n安全入口：" + (TextUtils.isEmpty(prefs.getString("entry", ""))
                                 ? "关闭" : "/" + prefs.getString("entry", "") + "（仅未登录时需要）"));
@@ -217,7 +223,7 @@ public class MainActivity extends Activity {
             }
             ui.post(() -> {
                 try {
-                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(webOrigin() + "/"));
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(webUrl()));
                     startActivity(i);
                 } catch (Exception e) {
                     toast("未找到可用浏览器");

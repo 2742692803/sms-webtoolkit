@@ -62,7 +62,7 @@ adb install -r sms-webtoolkit-app.apk
 | ⚙ 配置 | 打开原生配置面板（见下） |
 | 启动/重启 | 检测 root → 部署并启动守护进程（无 root 时重新请求授权） |
 | 停止 | 执行 `bin/stop.sh`，结束守护进程 |
-| 🌐 浏览器打开 | 调用系统浏览器打开 `http://127.0.0.1:<端口>/`（App 内不嵌网页） |
+| 🌐 浏览器打开 | 调用系统浏览器打开 `http://127.0.0.1:<端口>/`；若配置了安全入口则自动带上 `/<入口>/`，直接打开登录页 |
 | 日志 | 查看 `server.log` 最后 60 行 |
 
 **「⚙ 配置」面板**（无 root 时也可修改并保存到本机，获得 root 启动服务时自动应用）：
@@ -77,7 +77,7 @@ adb install -r sms-webtoolkit-app.apk
 ## 与电脑版的关系
 
 - **安全入口**：与电脑版一致，仅未登录时需要；登录成功后自动跳回根域名，之后无需入口前缀。
-- **API Token**：与电脑版一致，网页登录后点「API Token」随机生成，外部调用 `/api/*` 带 `Authorization: Bearer <token>` 或 `X-API-Token` 即可，与安全入口共存、无需关心安全入口前缀；token 保存在 `/data/adb/sms-webtoolkit/.api_token`。
+- **API Token**：与电脑版一致，网页登录后点「API Token」可随机生成多个 token，逐条删除/清空；外部调用 `/api/*` 带任一 `Authorization: Bearer <token>` 或 `X-API-Token` 即可，与安全入口共存、无需关心安全入口前缀；token 保存在 `/data/adb/sms-webtoolkit/.api_tokens`。
 - **电脑版 `server.js`**：默认端口 3000，通过 adb 连接并控制设备，适合从电脑上批量管理；App 版默认端口 8080，直接在手机本机运行。
 - **数据目录各自独立**：App 版守护进程使用 `/data/adb/sms-webtoolkit`（密码、会话、安全入口配置），电脑版使用项目目录或 `DATA_DIR`。
 

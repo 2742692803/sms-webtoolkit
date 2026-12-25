@@ -5,6 +5,7 @@
 .devices.json
 .entry
 .api_token
+.api_tokens
 
 # 运行时数据目录
 data/

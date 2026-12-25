@@ -200,10 +200,14 @@
   .entryActions button { flex: 1; min-width: 100px; }
   .entryCustom { display: flex; gap: 8px; align-items: center; }
   .entryCustom input { flex: 1; }
-  .tokenCmdBox { margin-top: 12px; }
-  .tokenCmdBox code { flex: 1; background: #eef2ff; color: #3730a3; padding: 8px 10px;
-                      border-radius: 6px; font-size: 12px; line-height: 1.5;
-                      word-break: break-all; white-space: pre-wrap; }
+  .tokenItem { border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+               margin-bottom: 10px; }
+  .tokenItem > code { display: block; font-size: 12px; word-break: break-all; color: var(--text); }
+  .tokenCmd { margin-top: 6px; background: #eef2ff; color: #3730a3; padding: 6px 8px;
+              border-radius: 6px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+              word-break: break-all; white-space: pre-wrap; }
+  .tokenBtns { display: flex; gap: 8px; margin-top: 8px; }
+  .tokenBtns button { flex: 1; padding: 6px 10px; font-size: 12px; }
 
   /* ---------- 弹窗 ---------- */
   .modalMask { position: fixed; inset: 0; background: rgba(15,23,42,.45);
@@ -467,19 +471,13 @@
 
 <!-- ==================== API Token 弹窗 ==================== -->
 <div id="tokenModal" class="modalMask hidden">
-  <div class="modal">
+  <div class="modal" style="max-width:560px;max-height:85vh;overflow-y:auto;">
     <h2>🔑 API Token</h2>
     <div class="entryStatus" id="tokenStatus">加载中…</div>
-    <div class="entryActions">
-      <button type="button" id="tokenRandomBtn" class="secondary">随机生成</button>
-      <button type="button" id="tokenDisableBtn" class="secondary">清空</button>
-    </div>
-    <div id="tokenCmdBox" class="tokenCmdBox hidden">
-      <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">测试命令（带 token，无需安全入口）：</div>
-      <div style="display:flex;gap:8px;align-items:flex-start;">
-        <code id="tokenCmd"></code>
-        <button type="button" id="tokenCopyBtn" class="secondary">复制</button>
-      </div>
+    <div id="tokenList"></div>
+    <div class="entryActions" style="margin-top:12px;">
+      <button type="button" id="tokenCreateBtn" class="secondary">随机生成</button>
+      <button type="button" id="tokenClearBtn" class="secondary">清空全部</button>
     </div>
     <div id="tokenMsg" class="msg"></div>
   </div>
@@ -1176,57 +1174,77 @@ $('tokenModal').addEventListener('click', e => {
   if (e.target === $('tokenModal')) closeTokenModal();
 });
 
+function copyText(text) {
+  const ok = () => setMsg($('tokenMsg'), '✅ 命令已复制', 'ok');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(ok).catch(() => fallbackCopy(text, ok));
+  } else fallbackCopy(text, ok);
+}
+function fallbackCopy(text, ok) {
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); ok(); }
+  catch (_) { setMsg($('tokenMsg'), '请手动复制命令', 'err'); }
+  ta.remove();
+}
+
 async function refreshTokenStatus() {
   try {
     const { data } = await api('/api/token/status');
     if (!data.ok) throw new Error(data.error || '获取失败');
-    if (data.enabled) {
-      $('tokenStatus').innerHTML =
-        '状态：<b style="color:#15803d">已启用</b><br>' +
-        'Token：<code>' + escapeHtml(data.token) + '</code><br>' +
-        '<span style="color:var(--muted)">调用 API 时在请求头带 ' +
-        '<code>Authorization: Bearer &lt;token&gt;</code> 或 ' +
-        '<code>X-API-Token: &lt;token&gt;</code>，无需关心安全入口。<br>' +
-        '重新生成会使旧 token 立即失效。</span>';
-      $('tokenCmd').textContent = 'curl -H "Authorization: Bearer ' + data.token +
-        '" "' + location.origin + '/api/sms?limit=1"';
-      $('tokenCmdBox').classList.remove('hidden');
-    } else {
-      $('tokenStatus').innerHTML =
-        '状态：<b>未生成</b><br>' +
-        '<span style="color:var(--muted)">点「随机生成」后，外部程序带上 token 即可调用 API，无需安全入口前缀。</span>';
-      $('tokenCmdBox').classList.add('hidden');
-    }
+    const tokens = data.tokens || [];
+    $('tokenStatus').innerHTML = tokens.length
+      ? '共 <b>' + tokens.length + '</b> 个有效 Token。调用 API 时带任一 Token，无需关心安全入口；可单独删除某个。'
+      : '暂无 Token。点「随机生成」后，外部程序带上 token 即可调用 API，无需安全入口前缀。';
+    const box = $('tokenList');
+    box.innerHTML = '';
+    tokens.forEach(t => {
+      const cmd = 'curl -H "Authorization: Bearer ' + t + '" "' +
+                  location.origin + '/api/sms?limit=1"';
+      const item = document.createElement('div');
+      item.className = 'tokenItem';
+      item.innerHTML =
+        '<code>' + escapeHtml(t) + '</code>' +
+        '<div class="tokenCmd">' + escapeHtml(cmd) + '</div>' +
+        '<div class="tokenBtns">' +
+        '<button type="button" class="secondary" data-copy>复制命令</button>' +
+        '<button type="button" class="dangerBtn" data-del>删除</button>' +
+        '</div>';
+      item.querySelector('[data-copy]').addEventListener('click', () => copyText(cmd));
+      item.querySelector('[data-del]').addEventListener('click', () => deleteToken(t));
+      box.appendChild(item);
+    });
   } catch (e) {
     $('tokenStatus').textContent = '获取状态失败：' + e.message;
-    $('tokenCmdBox').classList.add('hidden');
+    $('tokenList').innerHTML = '';
   }
 }
 
-async function changeToken(action) {
+async function changeToken(action, token) {
   const msg = $('tokenMsg');
   setMsg(msg, '处理中…');
   try {
-    const { data } = await api('/api/token/' + action, { method: 'POST' });
+    const { data } = await api('/api/token/' + action, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token })
+    });
     if (!data.ok) return setMsg(msg, data.error || '操作失败', 'err');
-    setMsg(msg, action === 'rotate' ? '✅ 新 token 已生成' : '✅ 已清空 token', 'ok');
+    setMsg(msg, '✅ 已更新', 'ok');
     await refreshTokenStatus();
   } catch (e) {
     setMsg(msg, e.message || '网络错误', 'err');
   }
 }
-$('tokenRandomBtn').addEventListener('click', () => changeToken('rotate'));
-$('tokenDisableBtn').addEventListener('click', () => changeToken('disable'));
-$('tokenCopyBtn').addEventListener('click', async () => {
-  const text = $('tokenCmd').textContent;
-  try {
-    await navigator.clipboard.writeText(text);
-    setMsg($('tokenMsg'), '✅ 命令已复制', 'ok');
-  } catch (_) {
-    const r = document.createRange(); r.selectNodeContents($('tokenCmd'));
-    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
-    setMsg($('tokenMsg'), '已选中命令，请按 Ctrl+C 复制', 'ok');
-  }
+function deleteToken(token) {
+  if (!confirm('确定删除这个 Token？使用它的程序将立即失效。')) return;
+  changeToken('delete', token);
+}
+$('tokenCreateBtn').addEventListener('click', () => changeToken('create'));
+$('tokenClearBtn').addEventListener('click', () => {
+  if (!confirm('确定清空全部 Token？所有程序将立即失效。')) return;
+  changeToken('clear');
 });
 
 /* ==================== 启动 ==================== */

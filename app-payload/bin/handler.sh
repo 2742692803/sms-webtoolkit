@@ -19,7 +19,7 @@ load_config
 load_auth
 init_auth
 load_safe_entry
-load_api_token
+load_api_tokens
 
 read_request || exit 0
 
@@ -130,30 +130,47 @@ if [ "$PATH_ONLY" = "/api/token/status" ] && [ "$METHOD" = "GET" ]; then
     reply_json "401 Unauthorized" '{"ok":false,"error":"请在网页登录后管理 API Token"}'
     exit 0
   fi
-  _ev="\"\""; [ -n "$API_TOKEN" ] && _ev="\"$API_TOKEN\""
-  reply_json "200 OK" "{\"ok\":true,\"enabled\":$([ -n "$API_TOKEN" ] && echo true || echo false),\"token\":$_ev}"
+  reply_json "200 OK" "{\"ok\":true,\"tokens\":[$(api_tokens_json)]}"
   exit 0
 fi
 
-if [ "$PATH_ONLY" = "/api/token/rotate" ] && [ "$METHOD" = "POST" ]; then
+if [ "$PATH_ONLY" = "/api/token/create" ] || [ "$PATH_ONLY" = "/api/token/rotate" ]; then
+  [ "$METHOD" = "POST" ] || { reply_json "405 Method Not Allowed" '{"ok":false,"error":" Method Not Allowed"}'; exit 0; }
   if ! session_valid; then
     reply_json "401 Unauthorized" '{"ok":false,"error":"请在网页登录后管理 API Token"}'
     exit 0
   fi
-  API_TOKEN=$(gen_api_token)
-  save_api_token "$API_TOKEN"
-  reply_json "200 OK" "{\"ok\":true,\"enabled\":true,\"token\":\"$API_TOKEN\"}"
+  _newtok=$(gen_api_token)
+  if [ -z "$API_TOKENS" ]; then API_TOKENS="$_newtok"; else API_TOKENS="$API_TOKENS
+$_newtok"; fi
+  save_api_tokens "$API_TOKENS"
+  reply_json "200 OK" "{\"ok\":true,\"token\":\"$_newtok\",\"tokens\":[$(api_tokens_json)]}"
   exit 0
 fi
 
-if [ "$PATH_ONLY" = "/api/token/disable" ] && [ "$METHOD" = "POST" ]; then
+if [ "$PATH_ONLY" = "/api/token/delete" ] && [ "$METHOD" = "POST" ]; then
   if ! session_valid; then
     reply_json "401 Unauthorized" '{"ok":false,"error":"请在网页登录后管理 API Token"}'
     exit 0
   fi
-  API_TOKEN=""
-  save_api_token ""
-  reply_json "200 OK" '{"ok":true,"enabled":false,"token":""}'
+  _deltok=$(json_get "$BODY" "token")
+  _before=$(printf '%s\n' "$API_TOKENS" | grep -cxF "$_deltok" 2>/dev/null)
+  [ -n "$_before" ] || _before=0
+  API_TOKENS=$(printf '%s\n' "$API_TOKENS" | grep -vxF "$_deltok" 2>/dev/null)
+  save_api_tokens "$API_TOKENS"
+  reply_json "200 OK" "{\"ok\":true,\"removed\":$_before,\"tokens\":[$(api_tokens_json)]}"
+  exit 0
+fi
+
+if [ "$PATH_ONLY" = "/api/token/disable" ] || [ "$PATH_ONLY" = "/api/token/clear" ]; then
+  [ "$METHOD" = "POST" ] || { reply_json "405 Method Not Allowed" '{"ok":false,"error":"Method Not Allowed"}'; exit 0; }
+  if ! session_valid; then
+    reply_json "401 Unauthorized" '{"ok":false,"error":"请在网页登录后管理 API Token"}'
+    exit 0
+  fi
+  API_TOKENS=""
+  save_api_tokens ""
+  reply_json "200 OK" '{"ok":true,"tokens":[]}'
   exit 0
 fi
 

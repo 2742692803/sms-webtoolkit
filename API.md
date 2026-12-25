@@ -20,9 +20,9 @@ SMS WebToolkit 提供 HTTP JSON API，可用 `curl` 等命令行工具直接调�
 
 ### API Token（外部调用无需关心安全入口）
 
-网页登录后点右上角「API Token」→「随机生成」，生成 48 位十六进制 token 并保存到 `DATA_DIR/.api_token`（权限 600）。重新生成会使旧 token 立即失效；「清空」禁用 token 认证。
+网页登录后点右上角「API Token」，可**随机生成多个** 48 位十六进制 token（保存到 `DATA_DIR/.api_tokens`，权限 600，旧版 `.api_token` 会自动迁移）。每个 token 独立有效、可单独删除或一键清空，互不干扰；弹窗中为每条 token 提供可直接复制的 `curl` 测试命令。
 
-调用 `/api/*` 时在请求头带以下任一形式，**无需安全入口前缀**（即使开启了安全入口，带有效 token 的 API 请求也直接放行）：
+调用 `/api/*` 时在请求头带**任一有效 token**，**无需安全入口前缀**（即使开启了安全入口，带有效 token 的 API 请求也直接放行）：
 
 ```bash
 curl -H "Authorization: Bearer <token>" "$BASE/api/sms?limit=10"
@@ -33,9 +33,10 @@ curl -H "X-API-Token: <token>" "$BASE/api/sms?limit=10"
 
 | 接口 | 说明 |
 |------|------|
-| `GET /api/token/status` | 查询当前 token（未生成时 `enabled: false`） |
-| `POST /api/token/rotate` | 随机生成新 token，旧 token 立即失效 |
-| `POST /api/token/disable` | 清空 token，禁用 token 认证 |
+| `GET /api/token/status` | 返回 `{ok:true, tokens:[...]}` 全部有效 token |
+| `POST /api/token/create`（别名 `rotate`） | 生成一个新 token 并追加，已有 token 不受影响 |
+| `POST /api/token/delete` | 请求体 `{"token":"..."}`，删除指定 token |
+| `POST /api/token/clear`（别名 `disable`） | 清空全部 token，禁用 token 认证 |
 
 > PC 版多设备时，token 调用默认使用首台设备；可通过 `X-Device: <serial>` 或 `?device=<serial>` 指定目标设备。
 

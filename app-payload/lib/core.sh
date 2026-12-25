@@ -387,37 +387,43 @@ gen_entry_token() {
   od -An -N10 -tx1 /dev/urandom | tr -d ' \n' | cut -c1-10
 }
 
-# ---------- API Token（网页随机生成，外部调用 API 必须携带）----------
-API_TOKEN_FILE=$DATA_DIR/.api_token
-API_TOKEN=""
+# ---------- API Token（网页随机生成，支持多个；外部调用 API 必须携带其一）----------
+API_TOKENS_FILE=$DATA_DIR/.api_tokens
+API_TOKEN_FILE=$DATA_DIR/.api_token   # 兼容旧版单 token
+API_TOKENS=""
 
 gen_api_token() {
   od -An -N24 -tx1 /dev/urandom | tr -d ' \n'
 }
 
-load_api_token() {
-  API_TOKEN=""
-  [ -f "$API_TOKEN_FILE" ] && API_TOKEN=$(cat "$API_TOKEN_FILE" 2>/dev/null | tr -d '\r\n')
-  case "$API_TOKEN" in
-    ''|*[!A-Za-z0-9_-]*) API_TOKEN="" ;;
-  esac
+save_api_tokens() {
+  umask 077
+  printf '%s' "$1" > "$API_TOKENS_FILE" 2>/dev/null
+  chmod 600 "$API_TOKENS_FILE" 2>/dev/null
+  rm -f "$API_TOKEN_FILE" 2>/dev/null
 }
 
-save_api_token() {
-  umask 077
-  printf '%s\n' "$1" > "$API_TOKEN_FILE" 2>/dev/null
-  chmod 600 "$API_TOKEN_FILE" 2>/dev/null
+load_api_tokens() {
+  _raw=$( (cat "$API_TOKENS_FILE" 2>/dev/null; cat "$API_TOKEN_FILE" 2>/dev/null) | tr -d '\r' )
+  API_TOKENS=$(printf '%s\n' "$_raw" |
+    awk 'length($0)>=16 && length($0)<=128 && $0 !~ /[^A-Za-z0-9_-]/ && !seen[$0]++')
+  [ -n "$API_TOKENS" ] && save_api_tokens "$API_TOKENS"
 }
 
 has_valid_api_token() {
-  [ -n "$API_TOKEN" ] || return 1
+  [ -n "$API_TOKENS" ] || return 1
   _cand="$X_API_TOKEN"
   if [ -z "$_cand" ]; then
     case "$AUTH_HEADER" in
       [Bb]earer\ *) _cand=$(printf '%s' "${AUTH_HEADER#* }" | tr -d ' ') ;;
     esac
   fi
-  [ -n "$_cand" ] && [ "$_cand" = "$API_TOKEN" ]
+  [ -n "$_cand" ] || return 1
+  printf '%s\n' "$API_TOKENS" | grep -qxF "$_cand"
+}
+
+api_tokens_json() {
+  printf '%s\n' "$API_TOKENS" | awk 'NF { printf "%s\"%s\"", (n++ ? "," : ""), $0 }'
 }
 
 # 保存安全入口，并同步更新 WebUI 跳转地址

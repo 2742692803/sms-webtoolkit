@@ -206,12 +206,12 @@ SAFE_ENTRY=my-secret node server.js  # 自定义安全入口
 
 ### API Token（与安全入口共存，外部调用 API 用）
 
-登录后点右上角「API Token」→「随机生成」，生成 48 位 token 保存到 `DATA_DIR/.api_token`（权限 600）。
-外部调用 `/api/*` 带 `Authorization: Bearer <token>` 或 `X-API-Token: <token>`，**无需安全入口前缀**（带有效 token 的 API 请求会跳过安全入口拦截）。
+登录后点右上角「API Token」，可随机生成**多个** 48 位 token（保存到 `DATA_DIR/.api_tokens`，权限 600；旧版 `.api_token` 自动迁移），支持逐条删除或清空全部，每条都提供可复制的 `curl` 测试命令。
+外部调用 `/api/*` 带**任一** `Authorization: Bearer <token>` 或 `X-API-Token: <token>`，**无需安全入口前缀**（带有效 token 的 API 请求会跳过安全入口拦截）。
 
 - 仅凭 token 不能管理 token 或安全入口（需网页登录 Cookie）
-- 重新生成会使旧 token 立即失效；「清空」禁用 token 认证
-- `.api_token` 已加入 `.gitignore`，不会随仓库分发
+- 删除单个 token 只影响使用该 token 的程序，其余 token 继续有效
+- `.api_tokens` 已加入 `.gitignore`，不会随仓库分发
 - 详细示例见 [API.md](API.md)
 
 ---
