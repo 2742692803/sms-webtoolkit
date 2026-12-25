@@ -1194,7 +1194,11 @@ async function refreshTokenStatus() {
     const { data } = await api('/api/token/status');
     if (!data.ok) throw new Error(data.error || '获取失败');
     const tokens = data.tokens || [];
-    const base = data.lanUrl || location.origin;
+    // 跟随浏览器地址栏域名；仅回环地址时改用服务设备的局域网 IP
+    const h = (location.hostname || '').toLowerCase();
+    const isLoopback = h === 'localhost' || h.endsWith('.localhost') ||
+      h === '127.0.0.1' || /^127\./.test(h) || h === '::1' || h === '[::1]';
+    const base = (isLoopback && data.lanUrl) ? data.lanUrl : location.origin;
     $('tokenStatus').innerHTML = tokens.length
       ? '共 <b>' + tokens.length + '</b> 个有效 Token。调用 API 时带任一 Token，无需关心安全入口；可单独删除某个。'
       : '暂无 Token。点「随机生成」后，外部程序带上 token 即可调用 API，无需安全入口前缀。';
