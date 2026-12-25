@@ -8,21 +8,23 @@
 APK 安装
    │
    ├─ 申请 root（su，支持 Magisk / KernelSU / APatch）
-   ├─ 解压内置 payload.zip → /data/adb/sms-webtoolkit/
+   ├─ 有 root：解压内置 payload.zip → /data/adb/sms-webtoolkit/
    │    ├─ bin/start.sh、handler.sh、stop.sh
    │    ├─ lib/core.sh
    │    ├─ webroot/index.html
    │    └─ assets/SmsSender.dex
-   ├─ root 启动常驻守护进程（setsid nc -L -p 8080 sh bin/handler.sh）
-   │    └─ 独立于 App 生命周期，退出 App 后继续运行
-   └─ WebView 打开 http://127.0.0.1:8080/
+   │    └─ root 启动常驻守护进程（setsid nc -L -p 8080 sh bin/handler.sh）
+   │       └─ 独立于 App 生命周期，退出 App 后继续运行
+   │    └─ WebView 打开 http://127.0.0.1:<端口>/
+   └─ 无 root：同样正常进入 App，显示状态说明页，可点「⚙ 配置」修改并保存配置；
+      获得 root 授权后点「启动/重启」即应用配置并启动守护进程
 ```
 
 内核短信查询与发送逻辑完全复用安卓模块版（`module/`），构建时由 `build-app.sh` 自动打进 `assets/payload.zip`，不重复实现。
 
 ## 前提
 
-- 已 root 的 Android 设备（Magisk / KernelSU / APatch，能提供 `su`）
+- **无 root 也能安装并进入 App**，可查看说明并修改/保存配置；但要启动守护进程、查询和发送短信，设备需已 root（Magisk / KernelSU / APatch，能提供 `su`）
 - 手机上允许 `su` 授权弹窗（首次打开 App 时点允许）
 - 守护进程默认监听 `0.0.0.0:8080`（与模块版一致）
 
@@ -57,13 +59,20 @@ adb install -r sms-webtoolkit-app.apk
 
 | 按钮 | 功能 |
 |------|------|
-| 重启服务 | 重新执行 `bin/start.sh` 并刷新页面 |
-| 停止服务 | 执行 `bin/stop.sh`，结束守护进程 |
+| ⚙ 配置 | 打开原生配置面板（见下） |
+| 启动/重启 | 检测 root → 部署并启动守护进程（无 root 时重新请求授权） |
+| 停止 | 执行 `bin/stop.sh`，结束守护进程 |
 | 日志 | 查看 `server.log` 最后 60 行 |
-| 开机自启 | 写入/删除 `/data/adb/service.d/sms-webtoolkit.sh`（Magisk/KernelSU 开机自动拉起） |
 
-状态栏显示 root 授权与服务状态；未获得 root 时会弹出提示并可重试。
+**「⚙ 配置」面板**（无 root 时也可修改并保存到本机，获得 root 启动服务时自动应用）：
 
+| 配置项 | 说明 |
+|--------|------|
+| 服务端口 | 写入 `config.conf` 的 `PORT`，WebView 同步访问新端口 |
+| 监听所有网卡 | 写入 `config.conf` 的 `BIND_ALL`（关闭则仅 `127.0.0.1`） |
+| 安全入口 | 写入 `.entry`，可留空关闭或点「随机」生成；仅未登录时需要 |
+| 新访问密码 | 按 `auth.conf` 的 salt 计算 SHA-256 写入，留空表示不修改 |
+| 开机自启 | 写入/删除 `/data/adb/service.d/sms-webtoolkit.sh` |
 ## 与模块版 / 电脑版的关系
 
 - **数据目录共用**：均使用 `/data/adb/sms-webtoolkit`（密码、会话、设备清单、安全入口配置）。
@@ -73,6 +82,6 @@ adb install -r sms-webtoolkit-app.apk
 
 ## 排错
 
-- 提示「未获得 root 权限」：确认 Magisk/KernelSU 已授予本 App root，或检查 `su -c id` 是否返回 `uid=0`。
+- 状态栏显示「未获得 root」：App 仍可进入并修改配置；确认 Magisk/KernelSU 已授予本 App root 后点「启动/重启」，或检查 `su -c id` 是否返回 `uid=0`。
 - 提示「服务未监听 8080 端口」：点「日志」查看 `server.log`；常见原因是 `nc -L` 不可用或端口被占用。
 - 页面打不开：确认守护进程在运行（`ps -A | grep nc`），并允许 App 访问 `127.0.0.1`。

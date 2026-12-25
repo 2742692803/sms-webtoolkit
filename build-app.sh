@@ -73,9 +73,9 @@ fi
 
 # ---------- 3. 编译 Java -> DEX ----------
 echo "==> 编译 Java 并转换为 DEX"
-"$JAVAC" -source 8 -target 8 -encoding UTF-8 \
+"$JAVAC" -source 8 -target 8 -encoding UTF-8 -nowarn \
   -cp "$ANDROID_JAR" -d "$WORK/classes" \
-  app/src/main/java/com/smswebtoolkit/app/MainActivity.java 2>&1 | grep -v "bootstrap class path" || true
+  app/src/main/java/com/smswebtoolkit/app/MainActivity.java
 # 主 DEX 必须位于 APK 根目录且名为 classes.dex
 "$D8" --min-api 21 --lib "$ANDROID_JAR" --output "$WORK" "$WORK"/classes/com/smswebtoolkit/app/*.class
 
