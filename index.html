@@ -322,7 +322,8 @@
     </form>
 
     <div style="display:flex;gap:10px;margin-top:18px;">
-      <button type="button" id="backToLogin" class="secondary" style="flex:1;">返回</button>
+      <button type="button" id="backToLogin" class="secondary" style="flex:1;">返回登录</button>
+      <button type="button" id="changePwBtn" class="secondary" style="flex:1;">🔑 修改密码</button>
     </div>
   </div>
 </div>
@@ -340,12 +341,10 @@
       <span id="curRootTxt">root</span>
     </label>
     <span id="status">就绪</span>
-    <button id="changePwBtn" class="secondary">🔑 密码</button>
     <button id="logoutBtn" class="dangerBtn">退出</button>
   </header>
 
   <div class="controls">
-    <button id="refreshBtn" class="secondary">🔄 刷新</button>
     <input id="keyword" type="text" placeholder="搜索关键词，如：验证码 / 10086">
     <select id="filter">
       <option value="all">全部短信</option>
@@ -1024,7 +1023,6 @@ async function load() {
   const filter = $('filter').value;
   const limit = $('limit').value;
   $('searchBtn').disabled = true;
-  $('refreshBtn').disabled = true;
   showError(null);
   setStatus('查询中…');
 
@@ -1045,12 +1043,10 @@ async function load() {
     $('summary').textContent = '';
   } finally {
     $('searchBtn').disabled = false;
-    $('refreshBtn').disabled = false;
   }
 }
 
 $('searchBtn').addEventListener('click', load);
-$('refreshBtn').addEventListener('click', load);
 $('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
 $('filter').addEventListener('change', load);
 $('limit').addEventListener('change', load);
