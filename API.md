@@ -11,15 +11,33 @@ SMS WebToolkit 提供 HTTP JSON API，可用 `curl` 等命令行工具直接调�
 | 项 | 说明 |
 |----|------|
 | 默认地址 | `http://127.0.0.1:3000`（手机端 `http://127.0.0.1:8080`） |
-| 安全入口 | 默认关闭；开启 `SAFE_ENTRY` 后**仅未登录时**需在路径前加 `/<入口>`，否则 404；登录成功后跳回根域名，之后无需前缀 |
-
-> 若开启了安全入口，未登录时登录接口为 `http://127.0.0.1:3000/eyu7vpxis4/api/login`；
-> 登录成功后 Cookie 为 `Path=/`，下文所有 URL 直接按根域名调用即可。
+| 安全入口 | 默认关闭；开启后**仅未登录访问网页/登录接口时**需带 `/<入口>`，否则 404；登录成功后跳回根域名 |
+| 认证方式 | 网页登录下发 `sms_session` Cookie；**外部调用 API 必须携带 API Token**（两者任一） |
 | 数据格式 | JSON（`POST` 请求体为 JSON，需带 `Content-Type: application/json`） |
-| 认证方式 | 登录后下发 `sms_session` Cookie（httpOnly），后续请求携带该 Cookie |
 | 会话有效期 | 12 小时 |
 | 登录限流 | 同一 IP 连续 5 次密码错误，锁定 60 秒 |
 | 默认密码 | `123456`（如已修改请用新密码） |
+
+### API Token（外部调用无需关心安全入口）
+
+网页登录后点右上角「API Token」→「随机生成」，生成 48 位十六进制 token 并保存到 `DATA_DIR/.api_token`（权限 600）。重新生成会使旧 token 立即失效；「清空」禁用 token 认证。
+
+调用 `/api/*` 时在请求头带以下任一形式，**无需安全入口前缀**（即使开启了安全入口，带有效 token 的 API 请求也直接放行）：
+
+```bash
+curl -H "Authorization: Bearer <token>" "$BASE/api/sms?limit=10"
+curl -H "X-API-Token: <token>" "$BASE/api/sms?limit=10"
+```
+
+仅凭 API Token 不能管理 API Token 或安全入口，以下管理接口需网页登录 Cookie：
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/token/status` | 查询当前 token（未生成时 `enabled: false`） |
+| `POST /api/token/rotate` | 随机生成新 token，旧 token 立即失效 |
+| `POST /api/token/disable` | 清空 token，禁用 token 认证 |
+
+> PC 版多设备时，token 调用默认使用首台设备；可通过 `X-Device: <serial>` 或 `?device=<serial>` 指定目标设备。
 
 **响应通用字段**：成功返回 `{"ok": true, ...}`，失败返回 `{"ok": false, "error": "错误说明"}`。
 

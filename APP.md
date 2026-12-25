@@ -77,6 +77,7 @@ adb install -r sms-webtoolkit-app.apk
 ## 与电脑版的关系
 
 - **安全入口**：与电脑版一致，仅未登录时需要；登录成功后自动跳回根域名，之后无需入口前缀。
+- **API Token**：与电脑版一致，网页登录后点「API Token」随机生成，外部调用 `/api/*` 带 `Authorization: Bearer <token>` 或 `X-API-Token` 即可，与安全入口共存、无需关心安全入口前缀；token 保存在 `/data/adb/sms-webtoolkit/.api_token`。
 - **电脑版 `server.js`**：默认端口 3000，通过 adb 连接并控制设备，适合从电脑上批量管理；App 版默认端口 8080，直接在手机本机运行。
 - **数据目录各自独立**：App 版守护进程使用 `/data/adb/sms-webtoolkit`（密码、会话、安全入口配置），电脑版使用项目目录或 `DATA_DIR`。
 

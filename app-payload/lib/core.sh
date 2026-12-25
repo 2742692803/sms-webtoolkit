@@ -63,12 +63,16 @@ read_request() {
 
   CONTENT_LENGTH=0
   COOKIE=""
+  AUTH_HEADER=""
+  X_API_TOKEN=""
   while read -r line; do
     line=$(printf '%s' "$line" | tr -d '\r')
     [ -z "$line" ] && break
     case "$line" in
       [Cc]ontent-[Ll]ength:*) CONTENT_LENGTH=$(printf '%s' "${line#*:}" | tr -d ' ') ;;
       [Cc]ookie:*)            COOKIE=$(printf '%s' "${line#*:}" | tr -d ' ') ;;
+      [Aa]uthorization:*)     AUTH_HEADER=$(printf '%s' "${line#*:}" | tr -d '\r' | sed 's/^ *//') ;;
+      [Xx]-[Aa][Pp][Ii]-[Tt][Oo][Kk][Ee][Nn]:*) X_API_TOKEN=$(printf '%s' "${line#*:}" | tr -d ' ') ;;
     esac
   done
 
@@ -381,6 +385,39 @@ load_safe_entry() {
 
 gen_entry_token() {
   od -An -N10 -tx1 /dev/urandom | tr -d ' \n' | cut -c1-10
+}
+
+# ---------- API Token（网页随机生成，外部调用 API 必须携带）----------
+API_TOKEN_FILE=$DATA_DIR/.api_token
+API_TOKEN=""
+
+gen_api_token() {
+  od -An -N24 -tx1 /dev/urandom | tr -d ' \n'
+}
+
+load_api_token() {
+  API_TOKEN=""
+  [ -f "$API_TOKEN_FILE" ] && API_TOKEN=$(cat "$API_TOKEN_FILE" 2>/dev/null | tr -d '\r\n')
+  case "$API_TOKEN" in
+    ''|*[!A-Za-z0-9_-]*) API_TOKEN="" ;;
+  esac
+}
+
+save_api_token() {
+  umask 077
+  printf '%s\n' "$1" > "$API_TOKEN_FILE" 2>/dev/null
+  chmod 600 "$API_TOKEN_FILE" 2>/dev/null
+}
+
+has_valid_api_token() {
+  [ -n "$API_TOKEN" ] || return 1
+  _cand="$X_API_TOKEN"
+  if [ -z "$_cand" ]; then
+    case "$AUTH_HEADER" in
+      [Bb]earer\ *) _cand=$(printf '%s' "${AUTH_HEADER#* }" | tr -d ' ') ;;
+    esac
+  fi
+  [ -n "$_cand" ] && [ "$_cand" = "$API_TOKEN" ]
 }
 
 # 保存安全入口，并同步更新 WebUI 跳转地址

@@ -103,6 +103,12 @@ SAFE_ENTRY=1 node server.js   # 开启随机安全入口
 访问 `/<入口>` 登录成功后自动跳回根域名，之后正常使用无需入口前缀。
 登录过期或退出后会自动跳回安全入口，详见 [DEPLOY.md](DEPLOY.md)。
 
+### API Token（与安全入口共存）
+
+登录后点右上角「API Token」→「随机生成」，外部程序调用 `/api/*` 时带上
+`Authorization: Bearer <token>` 或 `X-API-Token: <token>` 即可，**无需关心安全入口**。
+详见 [API.md](API.md)。
+
 ## 部署
 
 完整部署说明（后台运行、端口配置、面板部署、排错）见 [DEPLOY.md](DEPLOY.md)。

@@ -269,6 +269,7 @@
     <span id="status">就绪</span>
     <div class="headActions">
       <button id="entryBtn" class="secondary">🔒 安全入口</button>
+      <button id="tokenBtn" class="secondary">API Token</button>
       <button id="changePwBtn" class="secondary">🔑 密码</button>
       <button id="logoutBtn" class="dangerBtn">退出</button>
     </div>
@@ -325,7 +326,7 @@
       </table>
     </div>
   </main>
-  <div class="foot">数据来源：adb → content://sms</div>
+  <div class="foot">数据来源：content://sms（本机）</div>
 </div>
 
 <!-- ==================== 改密码弹窗 ==================== -->
@@ -368,6 +369,19 @@
       <button type="button" id="entrySetBtn">设置</button>
     </div>
     <div id="entryMsg" class="msg"></div>
+  </div>
+</div>
+
+<!-- ==================== API Token 弹窗 ==================== -->
+<div id="tokenModal" class="modalMask hidden">
+  <div class="modal">
+    <h2>🔑 API Token</h2>
+    <div class="entryStatus" id="tokenStatus">加载中…</div>
+    <div class="entryActions">
+      <button type="button" id="tokenRandomBtn" class="secondary">随机生成</button>
+      <button type="button" id="tokenDisableBtn" class="secondary">清空</button>
+    </div>
+    <div id="tokenMsg" class="msg"></div>
   </div>
 </div>
 
@@ -883,6 +897,56 @@ $('entrySetBtn').addEventListener('click', () => {
   if (!val) return setMsg($('entryMsg'), '请输入自定义入口', 'err');
   changeEntry('set', val);
 });
+
+
+/* ==================== API Token 管理 ==================== */
+function openTokenModal() {
+  $('tokenMsg').textContent = '';
+  $('tokenModal').classList.remove('hidden');
+  refreshTokenStatus();
+}
+function closeTokenModal() { $('tokenModal').classList.add('hidden'); }
+$('tokenBtn').addEventListener('click', openTokenModal);
+$('tokenModal').addEventListener('click', e => {
+  if (e.target === $('tokenModal')) closeTokenModal();
+});
+
+async function refreshTokenStatus() {
+  try {
+    const { data } = await api('/api/token/status');
+    if (!data.ok) throw new Error(data.error || '获取失败');
+    if (data.enabled) {
+      $('tokenStatus').innerHTML =
+        '状态：<b style="color:#15803d">已启用</b><br>' +
+        'Token：<code>' + escapeHtml(data.token) + '</code><br>' +
+        '<span style="color:var(--muted)">调用 API 时在请求头带 ' +
+        '<code>Authorization: Bearer &lt;token&gt;</code> 或 ' +
+        '<code>X-API-Token: &lt;token&gt;</code>，无需关心安全入口。<br>' +
+        '重新生成会使旧 token 立即失效。</span>';
+    } else {
+      $('tokenStatus').innerHTML =
+        '状态：<b>未生成</b><br>' +
+        '<span style="color:var(--muted)">点「随机生成」后，外部程序带上 token 即可调用 API，无需安全入口前缀。</span>';
+    }
+  } catch (e) {
+    $('tokenStatus').textContent = '获取状态失败：' + e.message;
+  }
+}
+
+async function changeToken(action) {
+  const msg = $('tokenMsg');
+  setMsg(msg, '处理中…');
+  try {
+    const { data } = await api('/api/token/' + action, { method: 'POST' });
+    if (!data.ok) return setMsg(msg, data.error || '操作失败', 'err');
+    setMsg(msg, action === 'rotate' ? '✅ 新 token 已生成' : '✅ 已清空 token', 'ok');
+    await refreshTokenStatus();
+  } catch (e) {
+    setMsg(msg, e.message || '网络错误', 'err');
+  }
+}
+$('tokenRandomBtn').addEventListener('click', () => changeToken('rotate'));
+$('tokenDisableBtn').addEventListener('click', () => changeToken('disable'));
 
 /* ==================== 启动 ==================== */
 (async function boot() {

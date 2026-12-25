@@ -19,20 +19,25 @@ load_config
 load_auth
 init_auth
 load_safe_entry
+load_api_token
 
 read_request || exit 0
 
 # ---------------- 安全入口：仅未登录时需要 ----------------
 SESSION_OK=0
 session_valid && SESSION_OK=1
+API_WITH_TOKEN=0
+case "$PATH_ONLY" in
+  /api/*) has_valid_api_token && API_WITH_TOKEN=1 ;;
+esac
 HAS_ENTRY=0
 if [ -n "$SAFE_ENTRY" ]; then
   case "$PATH_ONLY" in
     "$SAFE_ENTRY"|"$SAFE_ENTRY"/*) HAS_ENTRY=1 ;;
   esac
 fi
-# 未登录且不带入口前缀：一律 404，不泄露服务信息
-if [ -n "$SAFE_ENTRY" ] && [ "$HAS_ENTRY" = "0" ] && [ "$SESSION_OK" = "0" ]; then
+# 未登录且不带入口前缀：一律 404（携带有效 API Token 的 API 调用除外）
+if [ -n "$SAFE_ENTRY" ] && [ "$HAS_ENTRY" = "0" ] && [ "$SESSION_OK" = "0" ] && [ "$API_WITH_TOKEN" = "0" ]; then
   printf 'HTTP/1.1 404 Not Found\r\nContent-Length: 13\r\nConnection: close\r\n\r\n404 Not Found'
   exit 0
 fi
@@ -113,9 +118,42 @@ if [ "$PATH_ONLY" = "/api/login" ] && [ "$METHOD" = "POST" ]; then
   fi
 fi
 
-# ---------------- 以下接口需登录 ----------------
-if ! session_valid; then
-  reply_json "401 Unauthorized" '{"ok":false,"error":"未登录或会话已过期"}'
+# ---------------- 以下接口需网页会话或有效 API Token ----------------
+if ! session_valid && ! has_valid_api_token; then
+  reply_json "401 Unauthorized" '{"ok":false,"error":"未登录或缺少有效的 API Token"}'
+  exit 0
+fi
+
+# ---------------- API Token 管理（仅网页登录会话可操作）----------------
+if [ "$PATH_ONLY" = "/api/token/status" ] && [ "$METHOD" = "GET" ]; then
+  if ! session_valid; then
+    reply_json "401 Unauthorized" '{"ok":false,"error":"请在网页登录后管理 API Token"}'
+    exit 0
+  fi
+  _ev="\"\""; [ -n "$API_TOKEN" ] && _ev="\"$API_TOKEN\""
+  reply_json "200 OK" "{\"ok\":true,\"enabled\":$([ -n "$API_TOKEN" ] && echo true || echo false),\"token\":$_ev}"
+  exit 0
+fi
+
+if [ "$PATH_ONLY" = "/api/token/rotate" ] && [ "$METHOD" = "POST" ]; then
+  if ! session_valid; then
+    reply_json "401 Unauthorized" '{"ok":false,"error":"请在网页登录后管理 API Token"}'
+    exit 0
+  fi
+  API_TOKEN=$(gen_api_token)
+  save_api_token "$API_TOKEN"
+  reply_json "200 OK" "{\"ok\":true,\"enabled\":true,\"token\":\"$API_TOKEN\"}"
+  exit 0
+fi
+
+if [ "$PATH_ONLY" = "/api/token/disable" ] && [ "$METHOD" = "POST" ]; then
+  if ! session_valid; then
+    reply_json "401 Unauthorized" '{"ok":false,"error":"请在网页登录后管理 API Token"}'
+    exit 0
+  fi
+  API_TOKEN=""
+  save_api_token ""
+  reply_json "200 OK" '{"ok":true,"enabled":false,"token":""}'
   exit 0
 fi
 
@@ -178,6 +216,10 @@ if [ "$PATH_ONLY" = "/api/entry/status" ] && [ "$METHOD" = "GET" ]; then
 fi
 
 if [ "$PATH_ONLY" = "/api/entry" ] && [ "$METHOD" = "POST" ]; then
+  if ! session_valid; then
+    reply_json "401 Unauthorized" '{"ok":false,"error":"请在网页登录后管理安全入口"}'
+    exit 0
+  fi
   _act=$(json_get "$BODY" "action")
   _val=$(json_get "$BODY" "value")
   _old="$SAFE_ENTRY"

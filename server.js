@@ -27,6 +27,7 @@ const DATA_DIR = process.env.DATA_DIR || WEB_ROOT;
 const AUTH_FILE = path.join(DATA_DIR, '.auth.json');
 const DEVICES_FILE = path.join(DATA_DIR, '.devices.json');
 const ENTRY_FILE = path.join(DATA_DIR, '.entry');
+const API_TOKEN_FILE = path.join(DATA_DIR, '.api_token');
 const DEFAULT_PASSWORD = '123456';
 const MIN_PASSWORD_LEN = 6;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -35,13 +36,49 @@ const MAX_BODY = 4096;
 const DEFAULT_ADB_PORT = 5555;
 
 /* ================================================================== */
-/* 安全入口（类似 1Panel，默认关闭，可在网页管理）                         */
+/* API Token（网页登录后随机生成，外部调用 API 必须携带）                   */
 /* ================================================================== */
-// 以 DATA_DIR/.entry 为唯一真相源；网页修改后写入该文件，重启保持。
-// 首次启动（.entry 不存在）时可用 SAFE_ENTRY 初始化：
-//   SAFE_ENTRY=1          生成随机入口
-//   SAFE_ENTRY=my-secret  自定义入口
-// 默认不设置 → 关闭。
+// 以 DATA_DIR/.api_token 为唯一真相源；默认空（未启用），网页端点「随机生成」后生效。
+function generateApiToken() {
+  return crypto.randomBytes(24).toString('hex');
+}
+
+function saveApiToken(token) {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(API_TOKEN_FILE, token || '', { mode: 0o600 });
+  } catch (e) {
+    console.warn(`[token] 保存失败: ${e.message}`);
+    throw new Error('保存 API Token 失败，请检查 DATA_DIR 权限');
+  }
+}
+
+function loadApiToken() {
+  try {
+    const saved = fs.readFileSync(API_TOKEN_FILE, 'utf8').trim();
+    return /^[A-Za-z0-9_-]{16,128}$/.test(saved) ? saved : '';
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.warn(`[token] 读取失败: ${e.message}`);
+  }
+  return '';
+}
+
+let API_TOKEN = loadApiToken();
+
+/** 校验请求携带的 API Token（Authorization: Bearer <token> 或 X-API-Token） */
+function hasValidApiToken(req) {
+  if (!API_TOKEN) return false;
+  const auth = req.headers.authorization || '';
+  const candidate = auth.startsWith('Bearer ')
+    ? auth.slice(7).trim()
+    : String(req.headers['x-api-token'] || '').trim();
+  if (!candidate || candidate.length !== API_TOKEN.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(candidate), Buffer.from(API_TOKEN));
+}
+
+/* ================================================================== */
+/* 安全入口（仅未登录访问网页时需要，与 API Token 共存）                  */
+/* ================================================================== */
 function generateEntryToken() {
   const alphabet = 'abcdefghijkmnopqrstuvwxyz23456789';
   const bytes = crypto.randomBytes(10);
@@ -61,7 +98,6 @@ function saveSafeEntry(token) {
 }
 
 function loadSafeEntry() {
-  // 已存在 .entry 时直接采用（含明确关闭的空串）
   try {
     const saved = fs.readFileSync(ENTRY_FILE, 'utf8').trim().replace(/^\/+|\/+$/g, '');
     if (saved === '') return '';
@@ -642,14 +678,23 @@ const server = http.createServer(async (req, res) => {
   let p = url.pathname;
 
   try {
-    // 会话判定提前，供安全入口拦截使用
     const token = parseCookies(req)[COOKIE_NAME];
-    const session = getSession(token);
+    let session = getSession(token);
     const hasEntryPrefix = !!SAFE_ENTRY &&
       (p === SAFE_ENTRY || p.startsWith(SAFE_ENTRY + '/'));
+    // 携带有效 API Token 的 API 调用无需考虑安全入口前缀
+    const apiWithToken = p.startsWith('/api/') && hasValidApiToken(req);
+    // 纯 Token 调用没有网页会话：构造虚拟会话，默认使用首台设备，
+    // 可通过 X-Device 请求头或 ?device=<serial> 指定目标设备。
+    if (!session && apiWithToken) {
+      const wantDevice = String(req.headers['x-device'] || url.searchParams.get('device') || '').trim();
+      const dev = (wantDevice && DEVICE_STORE.devices.find(d => d.serial === wantDevice))
+        || DEVICE_STORE.devices[0] || null;
+      session = { device: dev ? dev.serial : null, ip: clientIp(req), createdAt: Date.now(), api: true };
+    }
 
-    // 安全入口：仅未登录时需要。未登录且不带入口前缀一律 404，不泄露服务信息。
-    if (SAFE_ENTRY && !hasEntryPrefix && !session) {
+    // 安全入口：仅未登录访问网页/登录接口时需要；带有效 API Token 的 API 请求直接放行
+    if (SAFE_ENTRY && !hasEntryPrefix && !session && !apiWithToken) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('404 Not Found');
     }
@@ -727,41 +772,33 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    /* ---------- 需要登录 ---------- */
+    /* ---------- 需要网页会话或有效 API Token ---------- */
 
-    if (!session) {
-      return sendJson(res, 401, { ok: false, error: '未登录或会话已过期' });
+    if (!session && !hasValidApiToken(req)) {
+      return sendJson(res, 401, { ok: false, error: '未登录或缺少有效的 API Token' });
     }
 
-    if (p === '/api/logout' && req.method === 'POST') {
-      sessions.delete(token);
-      res.setHeader('Set-Cookie',
-        `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
-      return sendJson(res, 200, { ok: true });
+    /* ---------- API Token 管理（仅网页登录会话可操作） ---------- */
+
+    if (p === '/api/token/status' && req.method === 'GET') {
+      if (!session || session.api) return sendJson(res, 401, { ok: false, error: '请在网页登录后管理 API Token' });
+      return sendJson(res, 200, { ok: true, enabled: !!API_TOKEN, token: API_TOKEN });
     }
 
-    if (p === '/api/password' && req.method === 'POST') {
-      let body;
-      try { body = await readJsonBody(req); }
-      catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+    if (p === '/api/token/rotate' && req.method === 'POST') {
+      if (!session || session.api) return sendJson(res, 401, { ok: false, error: '请在网页登录后管理 API Token' });
+      API_TOKEN = generateApiToken();
+      saveApiToken(API_TOKEN);
+      console.log(`[token] 已重新生成 API Token（来源 IP: ${clientIp(req)}）`);
+      return sendJson(res, 200, { ok: true, enabled: true, token: API_TOKEN });
+    }
 
-      const oldPassword = typeof body.oldPassword === 'string' ? body.oldPassword : '';
-      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
-
-      if (!verifyPassword(oldPassword)) {
-        return sendJson(res, 400, { ok: false, error: '当前密码不正确' });
-      }
-      if (newPassword.length < MIN_PASSWORD_LEN) {
-        return sendJson(res, 400, { ok: false, error: `新密码至少 ${MIN_PASSWORD_LEN} 位` });
-      }
-      if (newPassword === oldPassword) {
-        return sendJson(res, 400, { ok: false, error: '新密码不能与当前密码相同' });
-      }
-
-      setPassword(newPassword);
-      dropOtherSessions(token);
-      console.log(`[auth] 密码已更新（来源 IP: ${clientIp(req)}）`);
-      return sendJson(res, 200, { ok: true });
+    if (p === '/api/token/disable' && req.method === 'POST') {
+      if (!session || session.api) return sendJson(res, 401, { ok: false, error: '请在网页登录后管理 API Token' });
+      API_TOKEN = '';
+      saveApiToken('');
+      console.log(`[token] 已清空 API Token（来源 IP: ${clientIp(req)}）`);
+      return sendJson(res, 200, { ok: true, enabled: false, token: '' });
     }
 
     /* ---------- 安全入口管理 ---------- */
@@ -773,6 +810,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/entry' && req.method === 'POST') {
+      if (!session || session.api) return sendJson(res, 401, { ok: false, error: '请在网页登录后管理安全入口' });
       let body;
       try { body = await readJsonBody(req); }
       catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
@@ -815,6 +853,37 @@ const server = http.createServer(async (req, res) => {
         entry: SAFE_ENTRY,
         changed: oldEntry !== SAFE_ENTRY
       });
+    }
+
+    if (p === '/api/logout' && req.method === 'POST') {
+      sessions.delete(token);
+      res.setHeader('Set-Cookie',
+        `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (p === '/api/password' && req.method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+
+      const oldPassword = typeof body.oldPassword === 'string' ? body.oldPassword : '';
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+      if (!verifyPassword(oldPassword)) {
+        return sendJson(res, 400, { ok: false, error: '当前密码不正确' });
+      }
+      if (newPassword.length < MIN_PASSWORD_LEN) {
+        return sendJson(res, 400, { ok: false, error: `新密码至少 ${MIN_PASSWORD_LEN} 位` });
+      }
+      if (newPassword === oldPassword) {
+        return sendJson(res, 400, { ok: false, error: '新密码不能与当前密码相同' });
+      }
+
+      setPassword(newPassword);
+      dropOtherSessions(token);
+      console.log(`[auth] 密码已更新（来源 IP: ${clientIp(req)}）`);
+      return sendJson(res, 200, { ok: true });
     }
 
     /* ---------- 设备管理 ---------- */
@@ -1231,10 +1300,11 @@ server.listen(PORT, HOST, () => {
     console.log(`  访问地址 : http://${HOST}:${PORT}/`);
   }
   if (SAFE_ENTRY) {
-    console.log(`  🔒 安全入口 : ${SAFE_ENTRY}（仅未登录时需要；登录后自动回到根域名）`);
+    console.log(`  🔒 安全入口 : ${SAFE_ENTRY}（仅未登录访问网页时需要）`);
   } else {
     console.log('  ℹ️  安全入口 : 未启用（可用 SAFE_ENTRY=1 开启）');
   }
+  console.log(`  🔑 API Token : ${API_TOKEN ? '已启用（网页登录后管理）' : '未生成（网页登录后点「API Token」生成）'}`);
   if (AUTH.isDefault) console.log(`  ⚠️  当前使用默认密码 ${DEFAULT_PASSWORD}`);
   const n = DEVICE_STORE.devices.length;
   if (n) console.log(`  已保存设备: ${n} 个`);
