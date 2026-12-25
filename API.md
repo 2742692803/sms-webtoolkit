@@ -155,8 +155,10 @@ curl -s -b "$COOKIE" -X POST "$BASE/api/devices" \
 ```
 
 ```json
-{"ok": true, "serial": "192.168.1.50:5555", "state": "device", "selected": "emulator-5554"}
+{"ok": true, "serial": "192.168.1.50:5555", "state": "device", "selected": null}
 ```
+
+> 连接仅建立 adb 连接，**不会自动选中设备**。需要先调用 `/api/devices/select` 选中后，短信接口才能使用。
 
 > TCP 设备会持久化到 `.devices.json`，服务启动时自动重连。
 

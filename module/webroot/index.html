@@ -317,7 +317,7 @@
           端口留空默认 5555。手机端需先执行 <code>adb tcpip 5555</code>
         </div>
       </div>
-      <button id="connectBtn" class="btnFull" type="submit">连接并进入</button>
+      <button id="connectBtn" class="btnFull" type="submit">连接</button>
       <div id="connectMsg" class="msg"></div>
     </form>
 
@@ -711,10 +711,9 @@ $('connectForm').addEventListener('submit', async (e) => {
       body: JSON.stringify({ host, port })
     });
     if (!data.ok) return setMsg(msg, data.error || '连接失败', 'err');
-    setMsg(msg, '');
-    const info = await api('/api/device/info').catch(() => ({ data: {} }));
-    // root 模式统一在设备列表中切换，新设备默认非 root
-    await showApp(data.serial, info.data && info.data.model, info.data && info.data.useRoot);
+    // 仅连接设备，停留在当前页；用户再在上方列表点「使用」进入短信页
+    setMsg(msg, `已连接 ${data.serial}，请在上方设备列表点「使用」进入`, 'ok');
+    await refreshDeviceList();
   } catch (err) {
     setMsg(msg, err.message || '网络错误', 'err');
   } finally {

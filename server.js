@@ -767,9 +767,7 @@ const server = http.createServer(async (req, res) => {
         saveDevices();
       }
 
-      // 首次连接后自动选中
-      if (!session.device) session.device = serial;
-
+      // 仅连接，不自动选中设备；由用户点「使用」进入短信页面
       return sendJson(res, 200, { ok: true, serial, state, selected: session.device });
     }
 
