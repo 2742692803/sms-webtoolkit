@@ -1,12 +1,12 @@
 # SMS WebToolkit · 短信网页工具箱
 
-一个本地/局域网使用的 Android 短信工具。通过 `adb shell content query` 读取设备短信，浏览器页面实时展示；并支持 **root 静默发送**。支持多设备管理与远程设备（TCP）连接。
+一个本地/局域网使用的 Android 短信工具。PC 版通过 `adb shell content query` 读取设备短信，浏览器页面实时展示；并支持 **root 静默发送**、多设备管理与远程设备（TCP）连接。Android 安装版定位为**单设备本机使用**，输入密码后直接进入短信页面。
 
 ## 功能
 
 - **查看短信**：通过 `content://sms` 读取，无需 root（定制 ROM 受限时可切换 root 模式）
 - **发送短信**：主界面直接发送，采用 **root 静默方式**（su + `app_process` 直调 isms），绕过厂商对 `SmsManager` 的 hook
-- **多设备管理**：USB/模拟器 + TCP 远程设备，按会话切换
+- **多设备管理**（PC 版）：USB/模拟器 + TCP 远程设备，按会话切换
 - **root 模式开关**：查看与发送均可按需启用 root
 
 ## 两个版本

@@ -212,43 +212,6 @@ if [ "$PATH_ONLY" = "/api/entry" ] && [ "$METHOD" = "POST" ]; then
   exit 0
 fi
 
-# ---------------- 设备信息（手机端：本机单设备）----------------
-if [ "$PATH_ONLY" = "/api/device/info" ] && [ "$METHOD" = "GET" ]; then
-  _model=$(getprop ro.product.model 2>/dev/null)
-  _serial="local"
-  _root=0
-  if [ -f "$DATA_DIR/use_root" ]; then _root=1; fi
-  reply_json "200 OK" "{\"ok\":true,\"serial\":\"$_serial\",\"model\":\"$(json_esc "$_model")\",\"useRoot\":$([ "$_root" = 1 ] && echo true || echo false)}"
-  exit 0
-fi
-
-# ---------------- 设备列表（手机端：固定一个本地设备）----------------
-if [ "$PATH_ONLY" = "/api/devices" ] && [ "$METHOD" = "GET" ]; then
-  _root=0
-  [ -f "$DATA_DIR/use_root" ] && _root=1
-  reply_json "200 OK" "{\"ok\":true,\"devices\":[{\"serial\":\"local\",\"alias\":\"本机\",\"type\":\"usb\",\"host\":\"\",\"port\":\"\",\"useRoot\":$([ "$_root" = 1 ] && echo true || echo false),\"state\":\"device\",\"selected\":true}],\"selected\":\"local\"}"
-  exit 0
-fi
-
-# ---------------- 选中设备（手机端：只有本机，直接返回成功）----------------
-if [ "$PATH_ONLY" = "/api/devices/select" ] && [ "$METHOD" = "POST" ]; then
-  reply_json "200 OK" '{"ok":true,"selected":"local"}'
-  exit 0
-fi
-
-# ---------------- 切换 root 模式（服务本身已 root，此处仅作偏好开关）----------------
-if [ "$PATH_ONLY" = "/api/devices/root" ] && [ "$METHOD" = "POST" ]; then
-  read_json_body > /dev/null 2>&1 || true
-  _new=$(json_get "$BODY" "useRoot")
-  if [ "$_new" = "true" ]; then
-    : > "$DATA_DIR/use_root" 2>/dev/null
-  else
-    rm -f "$DATA_DIR/use_root" 2>/dev/null
-  fi
-  reply_json "200 OK" "{\"ok\":true,\"serial\":\"local\",\"useRoot\":$([ "$_new" = "true" ] && echo true || echo false),\"persisted\":true}"
-  exit 0
-fi
-
 # ---------------- 查询短信 ----------------
 if [ "$PATH_ONLY" = "/api/sms" ] && [ "$METHOD" = "GET" ]; then
   # 解析查询串

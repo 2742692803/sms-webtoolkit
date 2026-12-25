@@ -470,16 +470,11 @@ curl -sf -b "$COOKIE" -X POST "$BASE/api/sms/send" \
 
 ## 六、Android 安装版（手机端）差异
 
-手机端守护进程由 App 以 root 启动（默认 `http://127.0.0.1:8080`），是**单设备**形态：
+手机端守护进程由 App 以 root 启动（默认 `http://127.0.0.1:8080`），定位为**单设备本机使用**：
 
-| 接口 | 差异 |
-|------|------|
-| `GET /api/devices` | 固定返回单个本地设备 `serial: "local"`，`selected: "local"` |
-| `POST /api/devices/select` | 始终返回成功（只有本机） |
-| `POST /api/devices/root` | 仅记录偏好开关；服务本身已 root |
-| `POST /api/devices`、`DELETE /api/devices`、`/api/devices/rename` | **不存在** |
-| `GET /api/device/adb-info` | **不存在** |
-| 其余接口 | 与 PC 版一致 |
+- 登录成功后直接进入短信页面，无设备管理界面
+- 所有设备管理接口（`/api/devices*`、`/api/device/*`）均**不存在**
+- 短信查询/会话/详情/发送/改密码/安全入口等接口与 PC 版一致，响应中不再包含 `device` 字段
 
 手机端调用示例：
 

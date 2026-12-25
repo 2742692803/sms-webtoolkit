@@ -54,49 +54,6 @@
   .row2 .col-host { flex: 3; }
   .row2 .col-port { flex: 1; min-width: 90px; }
 
-  .stepBar { display: flex; align-items: center; gap: 8px; margin-bottom: 20px;
-             font-size: 12px; color: var(--muted); }
-  .stepDot { width: 22px; height: 22px; border-radius: 50%; background: #e5e7eb;
-             display: flex; align-items: center; justify-content: center;
-             font-size: 11px; color: var(--muted); flex-shrink: 0; }
-  .stepDot.on { background: var(--accent); color: #fff; }
-  .stepDot.done { background: #d1fae5; color: var(--ok); }
-  .stepLine { flex: 1; height: 2px; background: #e5e7eb; }
-
-  /* ---------- 设备列表 ---------- */
-  .devList { margin-bottom: 8px; }
-  .devItem { display: flex; align-items: center; gap: 10px; padding: 10px 12px;
-             border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px;
-             transition: border-color .15s; }
-  .devItem:hover { border-color: #c7d2fe; }
-  .devItem.isSel { border-color: var(--accent); background: var(--accent-soft); }
-  .devMain { flex: 1; min-width: 0; }
-  .devTitle { font-size: 14px; font-weight: 500; display: flex;
-              align-items: center; gap: 8px; flex-wrap: wrap; }
-  .devSub { font-size: 12px; color: var(--muted); margin-top: 3px;
-            word-break: break-all; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-  .dot.on { background: #22c55e; }
-  .dot.off { background: #d1d5db; }
-  .tag { font-size: 10px; padding: 1px 6px; border-radius: 4px;
-         background: #e5e7eb; color: var(--muted); }
-  .tag.tcp { background: #ede9fe; color: #6d28d9; }
-  .tag.usb { background: #dbeafe; color: #1d4ed8; }
-  .devActions { display: flex; gap: 6px; flex-shrink: 0; align-items: center; }
-  .iconBtn { padding: 5px 10px; font-size: 12px; border-radius: 6px; background: #f3f4f6;
-             color: var(--text); }
-  .iconBtn.del { background: #fee2e2; color: var(--danger); }
-  .rootToggle { display: inline-flex; align-items: center; gap: 4px; font-size: 11px;
-                color: var(--muted); cursor: pointer; user-select: none; }
-  .rootToggle input { cursor: pointer; }
-  .rootToggle.on { color: #b45309; font-weight: 600; }
-  .emptyTip { text-align: center; color: var(--muted); font-size: 13px;
-              padding: 20px 0; }
-
-  .divider { display: flex; align-items: center; gap: 10px; margin: 18px 0;
-             color: var(--muted); font-size: 12px; }
-  .divider::before, .divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
-
   /* ---------- 主界面 ---------- */
   header { background: var(--card); border-bottom: 1px solid var(--border);
            padding: 14px 24px; display: flex; align-items: center;
@@ -178,18 +135,6 @@
            /* 保险：强制回到常规文档流并占满父宽，杜绝被压成一字宽的竖排窄条 */
            position: static; float: none; width: auto; max-width: 100%; min-width: 0; }
   .foot { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
-
-  /* ---------- 设备面板（与短信同页）---------- */
-  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-           margin-bottom: 14px; }
-  .panelHead { display: flex; align-items: center; justify-content: space-between;
-               padding: 10px 16px; border-bottom: 1px solid var(--border);
-               font-size: 14px; font-weight: 600; }
-  .panelHead .devLabel { font-size: 12px; font-weight: 400; color: var(--accent);
-                         margin-left: 10px; }
-  #devPanelBody { padding: 12px 16px 16px; }
-  #devPanelBody.collapsed { display: none; }
-  #devPanelBody .sendRow { margin-top: 8px; }
 
   /* 安全入口弹窗 */
   .entryStatus { background: #fafafc; border: 1px solid var(--border); border-radius: 10px;
@@ -317,7 +262,7 @@
   </div>
 </div>
 
-<!-- ==================== 主页面（设备管理 + 短信） ==================== -->
+<!-- ==================== 主页面（短信） ==================== -->
 <div id="appView" class="hidden">
   <header>
     <h1>📱 短信网页工具箱</h1>
@@ -330,40 +275,6 @@
   </header>
 
   <main>
-    <!-- 设备管理面板 -->
-    <section class="panel devPanel">
-      <div class="panelHead">
-        <span>📱 设备管理 <span id="curDevLabel" class="devLabel">未选择设备</span></span>
-        <button type="button" id="toggleDevPanel" class="iconBtn">收起</button>
-      </div>
-      <div id="devPanelBody">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span style="font-size:12px;color:var(--muted);">设备列表（点「使用」切换当前设备）</span>
-          <button type="button" id="refreshDevBtn" class="iconBtn">🔄 刷新</button>
-        </div>
-        <div class="devList" id="devList"></div>
-
-        <div class="divider">添加新设备</div>
-        <form id="connectForm" autocomplete="off">
-          <div class="sendRow">
-            <div class="f-number">
-              <label for="devHost">设备 IP 地址</label>
-              <input id="devHost" type="text" placeholder="192.168.1.100">
-            </div>
-            <div class="f-text">
-              <label for="devPort">端口（留空默认 5555）</label>
-              <input id="devPort" type="text" placeholder="5555" inputmode="numeric">
-            </div>
-            <div class="f-btn">
-              <button type="submit" id="connectBtn">连接</button>
-            </div>
-          </div>
-          <div id="connectMsg" class="msg"></div>
-          <div class="sendWarn">手机端需先执行 <code>adb tcpip 5555</code>；连接后请在上方列表点「使用」进入该设备。</div>
-        </form>
-      </div>
-    </section>
-
     <!-- 短信查询与发送 -->
     <div class="controls">
       <input id="keyword" type="text" placeholder="搜索关键词，如：验证码 / 10086">
@@ -400,7 +311,7 @@
           </div>
         </div>
         <div id="sendMsg" class="sendMsg"></div>
-        <div class="sendWarn">⚠️ 将真实发出短信，可能产生资费。需设备已 root（su 可用）且插有 SIM 卡。</div>
+        <div class="sendWarn">⚠️ 将真实发出短信，可能产生资费。需本机已 root（su 可用）且插有 SIM 卡。</div>
       </form>
     </div>
 
@@ -537,11 +448,10 @@ function showLogin() {
   setTimeout(() => $('loginPassword').focus(), 50);
 }
 
-// 登录后进入唯一主页面（设备管理 + 短信同页）
+// 登录后直接进入短信页面（单设备）
 async function showMain() {
   $('loginView').classList.add('hidden');
   $('appView').classList.remove('hidden');
-  await refreshDeviceList();
   await load();
 }
 
@@ -575,171 +485,7 @@ $('loginForm').addEventListener('submit', async (e) => {
   }
 });
 
-$('refreshDevBtn').addEventListener('click', async () => {
-  const btn = $('refreshDevBtn');
-  btn.disabled = true;
-  btn.textContent = '⏳ 刷新中';
-  await refreshDeviceList();
-  btn.textContent = '🔄 刷新';
-  btn.disabled = false;
-});
-
-/* ==================== 步骤 2：设备列表 ==================== */
-async function refreshDeviceList() {
-  const box = $('devList');
-  box.innerHTML = '<div class="emptyTip">加载中…</div>';
-  try {
-    const { data } = await api('/api/devices');
-    if (!data.ok) throw new Error(data.error);
-    $('curDevLabel').textContent = data.selected ? `当前：${data.selected}` : '未选择设备';
-    renderDeviceList(data.devices, data.selected);
-  } catch (e) {
-    box.innerHTML = `<div class="emptyTip">${escapeHtml(e.message)}</div>`;
-  }
-}
-
-function renderDeviceList(devices, selected) {
-  const box = $('devList');
-  box.innerHTML = '';
-  if (!devices.length) {
-    box.innerHTML = '<div class="emptyTip">暂无设备，请在下方添加</div>';
-    return;
-  }
-  devices.forEach(d => {
-    const online = d.state === 'device';
-    const isSel = d.serial === selected;
-    const label = d.alias || d.serial;
-    const tagCls = d.type === 'tcp' ? 'tcp' : 'usb';
-    const tagTxt = d.type === 'tcp' ? 'TCP' : '本地';
-    const useRoot = d.useRoot === true;
-
-    const el = document.createElement('div');
-    el.className = 'devItem' + (isSel ? ' isSel' : '');
-    el.innerHTML = `
-      <span class="dot ${online ? 'on' : 'off'}"></span>
-      <div class="devMain">
-        <div class="devTitle">
-          ${escapeHtml(label)}
-          <span class="tag ${tagCls}">${tagTxt}</span>
-          ${useRoot ? '<span class="tag" style="background:#fef3c7;color:#b45309;">root</span>' : ''}
-          ${isSel ? '<span class="tag" style="background:#d1fae5;color:#15803d;">当前</span>' : ''}
-        </div>
-        <div class="devSub">${escapeHtml(d.serial)} · ${online ? '在线' : '离线'}</div>
-      </div>
-      <div class="devActions">
-        <label class="rootToggle ${useRoot ? 'on' : ''}" title="使用 root 权限执行查询">
-          <input type="checkbox" data-act="root" data-serial="${escapeHtml(d.serial)}"
-            ${useRoot ? 'checked' : ''} ${online ? '' : 'disabled'}>
-          root
-        </label>
-        <button class="iconBtn" data-act="use" data-serial="${escapeHtml(d.serial)}"
-          ${online ? '' : 'disabled'}>使用</button>
-        ${d.type === 'tcp' ? `<button class="iconBtn del" data-act="del" data-serial="${escapeHtml(d.serial)}">移除</button>` : ''}
-      </div>`;
-    box.appendChild(el);
-  });
-
-  box.querySelectorAll('button[data-act], input[data-act]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const serial = btn.getAttribute('data-serial');
-      const act = btn.getAttribute('data-act');
-      if (act === 'use') await useDevice(serial);
-      else if (act === 'del') await removeDevice(serial);
-      else if (act === 'root') await toggleRoot(serial, btn.checked);
-    });
-  });
-}
-
-async function useDevice(serial) {
-  const msg = $('connectMsg');
-  setMsg(msg, '正在切换…');
-  try {
-    const { data } = await api('/api/devices/select', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serial })
-    });
-    if (!data.ok) return setMsg(msg, data.error || '切换失败', 'err');
-    setMsg(msg, '已切换到 ' + serial, 'ok');
-    // 同页刷新设备列表与短信列表，不跳转
-    await refreshDeviceList();
-    await load();
-  } catch (e) {
-    setMsg(msg, e.message, 'err');
-  }
-}
-
-async function toggleRoot(serial, useRoot) {
-  const msg = $('connectMsg');
-  setMsg(msg, '正在切换 root 模式…');
-  try {
-    const { data } = await api('/api/devices/root', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serial, useRoot })
-    });
-    if (!data.ok) return setMsg(msg, data.error || '切换失败', 'err');
-    setMsg(msg, '');
-    const cur = await api('/api/devices').catch(() => ({ data: {} }));
-    if (cur.data && cur.data.selected === serial) await load();
-    await refreshDeviceList();
-  } catch (e) {
-    setMsg(msg, e.message, 'err');
-  }
-}
-
-async function removeDevice(serial) {
-  if (!confirm(`确定移除设备 ${serial}？`)) return;
-  setMsg($('connectMsg'), '正在移除…');
-  try {
-    const { data } = await api('/api/devices', {
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ serial })
-    });
-    if (!data.ok) return setMsg($('connectMsg'), data.error || '移除失败', 'err');
-    setMsg($('connectMsg'), '');
-    await refreshDeviceList();
-  } catch (e) {
-    setMsg($('connectMsg'), e.message, 'err');
-  }
-}
-
-$('connectForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const host = $('devHost').value.trim();
-  const port = $('devPort').value.trim();
-  const msg = $('connectMsg'), btn = $('connectBtn');
-
-  if (!host) return setMsg(msg, '请输入设备 IP 地址', 'err');
-
-  btn.disabled = true;
-  setMsg(msg, '正在连接…');
-  try {
-    const { data } = await api('/api/devices', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ host, port })
-    });
-    if (!data.ok) return setMsg(msg, data.error || '连接失败', 'err');
-    // 仅连接设备，停留在当前页；用户再在上方列表点「使用」进入短信页
-    setMsg(msg, `已连接 ${data.serial}，请在上方设备列表点「使用」进入`, 'ok');
-    await refreshDeviceList();
-  } catch (err) {
-    setMsg(msg, err.message || '网络错误', 'err');
-  } finally {
-    btn.disabled = false;
-  }
-});
-
 /* ==================== 主界面 ==================== */
-// 设备面板折叠/展开
-$('toggleDevPanel').addEventListener('click', () => {
-  const body = $('devPanelBody');
-  body.classList.toggle('collapsed');
-  $('toggleDevPanel').textContent = body.classList.contains('collapsed') ? '展开' : '收起';
-});
-
 $('logoutBtn').addEventListener('click', async () => {
   try { await api('/api/logout', { method: 'POST' }); } catch (_) {}
   showLogin();
@@ -1058,11 +804,11 @@ async function load() {
     render(data.items);
     $('summary').textContent =
       `共 ${data.count} 个会话${keyword ? `（关键词：${keyword}）` : ''}` +
-      `${filter !== 'all' ? `（筛选：${filter}）` : ''} · 设备：${data.device}`;
+      `${filter !== 'all' ? `（筛选：${filter}）` : ''}`;
     setStatus(`✅ 查询成功 · ${data.count} 条`, 'ok');
   } catch (e) {
     showError('查询失败：' + e.message +
-      '\n\n可能原因：1) 设备已离线  2) adb 未安装  3) 设备未授权');
+      '\n\n可能原因：1) 本机守护进程未运行  2) 服务端口不可达');
     setStatus('❌ 查询失败', 'err');
     $('summary').textContent = '';
   } finally {
