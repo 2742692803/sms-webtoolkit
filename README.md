@@ -126,25 +126,25 @@ ADB_DEVICE=192.168.1.50:5555 node server.js
 
 除 `/api/auth/status` 和 `/api/login` 外，所有接口都需要有效会话（Cookie）。
 
+完整的接口参数、返回格式与 `curl` 命令行示例见 **[API.md](API.md)**。
+
+简要列表：
+
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | GET | `/api/auth/status` | 探测当前是否已登录 |
-| POST | `/api/login` | 登录，body: `{"password": "..."}` |
+| POST | `/api/login` | 登录，获取 Cookie |
 | POST | `/api/logout` | 退出登录 |
-| POST | `/api/password` | 改密码，body: `{"oldPassword":"...","newPassword":"..."}` |
-| GET | `/api/devices` | 设备列表（含在线状态与当前选中项） |
-| POST | `/api/devices` | 添加/连接 TCP 设备，body: `{"host":"1.2.3.4","port":"5555"}` |
-| POST | `/api/devices/select` | 选中设备，body: `{"serial":"..."}` |
-| DELETE | `/api/devices` | 移除 TCP 设备，body: `{"serial":"..."}` |
-| POST | `/api/devices/rename` | 重命名自定义设备，body: `{"serial":"...","alias":"..."}` |
-| GET | `/api/device/info` | 当前设备的型号信息 |
-| GET | `/api/sms` | 查询短信，支持 `limit` / `filter` / `keyword` |
-
-`/api/sms` 参数：
-
-- `limit`：返回条数，1–2000，默认 100
-- `filter`：`all` / `inbox` / `unread`
-- `keyword`：在发件人和正文中做包含匹配
+| POST | `/api/password` | 修改密码 |
+| GET / POST / DELETE | `/api/devices` | 设备列表 / 连接 TCP 设备 / 移除设备 |
+| POST | `/api/devices/select` | 选中设备 |
+| POST | `/api/devices/rename` | 重命名 TCP 设备 |
+| POST | `/api/devices/root` | 切换 root 查询模式 |
+| GET | `/api/device/info` | 当前设备信息 |
+| GET | `/api/device/adb-info` | adb 路径诊断 |
+| GET | `/api/sms` | 会话列表（合并同一号码） |
+| GET | `/api/conversation` | 指定号码的完整对话 |
+| POST | `/api/sms/send` | root 静默发送短信 |
 
 ## 安全说明
 
@@ -179,7 +179,8 @@ sms-viewer/
 │   ├── service.sh       # 开机自启钩子
 │   ├── bin/             # 请求处理器与服务启停
 │   ├── lib/core.sh      # HTTP/认证/短信解析
-│   └── web/index.html   # 模块版前端
+│   └── webroot/index.html  # 模块版前端（兼 WebUI 入口）
+├── API.md         # API 文档（命令行调用）
 ├── DEPLOY.md      # 部署指南
 ├── LICENSE        # MIT
 ├── .gitignore
