@@ -76,14 +76,15 @@ echo "==> 编译 Java 并转换为 DEX"
 "$JAVAC" -source 8 -target 8 -encoding UTF-8 \
   -cp "$ANDROID_JAR" -d "$WORK/classes" \
   app/src/main/java/com/smswebtoolkit/app/MainActivity.java 2>&1 | grep -v "bootstrap class path" || true
-"$D8" --min-api 21 --lib "$ANDROID_JAR" --output "$WORK/dex" "$WORK"/classes/com/smswebtoolkit/app/*.class
+# 主 DEX 必须位于 APK 根目录且名为 classes.dex
+"$D8" --min-api 21 --lib "$ANDROID_JAR" --output "$WORK" "$WORK"/classes/com/smswebtoolkit/app/*.class
 
 # ---------- 4. 组装 APK ----------
 echo "==> 组装 APK"
 cp "$WORK/base.apk" "$WORK/app.apk"
 mkdir -p "$WORK/assets"
 cp "$WORK/payload.zip" "$WORK/assets/payload.zip"
-( cd "$WORK" && zip -q app.apk dex/classes.dex assets/payload.zip )
+( cd "$WORK" && zip -q app.apk classes.dex assets/payload.zip )
 
 # ---------- 5. 签名 ----------
 if [[ ! -f "$KEYSTORE" ]]; then
