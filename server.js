@@ -794,7 +794,11 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/token/status' && req.method === 'GET') {
       if (!session || session.api) return sendJson(res, 401, { ok: false, error: '请在网页登录后管理 API Token' });
-      return sendJson(res, 200, { ok: true, tokens: API_TOKENS });
+      const ips = lanIps();
+      return sendJson(res, 200, {
+        ok: true, tokens: API_TOKENS,
+        lanUrl: ips.length ? `http://${ips[0]}:${PORT}` : null
+      });
     }
 
     if ((p === '/api/token/create' || p === '/api/token/rotate') && req.method === 'POST') {

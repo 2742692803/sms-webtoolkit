@@ -209,11 +209,9 @@ query_sms() {
   fi
 }
 
-/**
- * 把 content query 输出里的 date=毫秒 替换为格式化日期。
- * 设备的 toybox awk 不支持 strftime，故用 shell 的 date -d @秒。
- * 注意：只替换 date= 字段；同时保留毫秒值在末尾追加 dateMs= 供前端用。
- */
+# 把 content query 输出里的 date=毫秒 替换为格式化日期。
+# 设备的 toybox awk 不支持 strftime，故用 shell 的 date -d @秒。
+# 注意：只替换 date= 字段；同时保留毫秒值在末尾追加 dateMs= 供前端用。
 format_dates_in_output() {
   awk -F'date=' '
     /^Row:/ {
@@ -368,7 +366,7 @@ load_safe_entry() {
   else
     # 首次启动：config.conf 里的 SAFE_ENTRY=1 生成随机入口，或自定义
     SAFE_ENTRY=""
-    . "$DATA_DIR/config.conf" 2>/dev/null || true
+    [ -f "$CONF_FILE" ] && . "$CONF_FILE" 2>/dev/null
     case "$SAFE_ENTRY" in
       1|auto|true)
         SAFE_ENTRY=$(od -An -N10 -tx1 /dev/urandom | tr -d ' \n' | cut -c1-10)
@@ -424,6 +422,12 @@ has_valid_api_token() {
 
 api_tokens_json() {
   printf '%s\n' "$API_TOKENS" | awk 'NF { printf "%s\"%s\"", (n++ ? "," : ""), $0 }'
+}
+
+get_lan_ip() {
+  _ip=$(ip -4 addr show 2>/dev/null | awk '/inet / && $2 !~ /^127\./ {print $2}' | cut -d/ -f1 | head -1)
+  [ -z "$_ip" ] && _ip=$(ifconfig 2>/dev/null | awk '/inet addr:/ && $3 !~ /^127\./ {print $3}' | sed 's/.*://' | head -1)
+  printf '%s' "$_ip"
 }
 
 # 保存安全入口，并同步更新 WebUI 跳转地址

@@ -130,7 +130,10 @@ if [ "$PATH_ONLY" = "/api/token/status" ] && [ "$METHOD" = "GET" ]; then
     reply_json "401 Unauthorized" '{"ok":false,"error":"请在网页登录后管理 API Token"}'
     exit 0
   fi
-  reply_json "200 OK" "{\"ok\":true,\"tokens\":[$(api_tokens_json)]}"
+  _lan_ip=$(get_lan_ip)
+  _lan_json="null"
+  [ -n "$_lan_ip" ] && _lan_json="\"http://$_lan_ip:$PORT\""
+  reply_json "200 OK" "{\"ok\":true,\"tokens\":[$(api_tokens_json)],\"lanUrl\":$_lan_json}"
   exit 0
 fi
 
