@@ -425,8 +425,12 @@ api_tokens_json() {
 }
 
 get_lan_ip() {
-  _ip=$(ip -4 addr show 2>/dev/null | awk '/inet / && $2 !~ /^127\./ {print $2}' | cut -d/ -f1 | head -1)
-  [ -z "$_ip" ] && _ip=$(ifconfig 2>/dev/null | awk '/inet addr:/ && $3 !~ /^127\./ {print $3}' | sed 's/.*://' | head -1)
+  # 服务运行在手机上：优先取 Wi-Fi（wlan0）的局域网 IP，避免取到虚拟网卡
+  _ip=$(ip -4 addr show wlan0 2>/dev/null | awk '/inet / {print $2}' | cut -d/ -f1 | head -1)
+  [ -z "$_ip" ] && _ip=$(ip -4 addr show 2>/dev/null |
+    awk '/inet / && $2 !~ /^127\./ && $2 !~ /^169\.254\./ {print $2}' | cut -d/ -f1 | head -1)
+  [ -z "$_ip" ] && _ip=$(ifconfig 2>/dev/null |
+    awk '/inet addr:/ && $3 !~ /^127\./ {print $3}' | sed 's/.*://' | head -1)
   printf '%s' "$_ip"
 }
 

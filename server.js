@@ -1281,11 +1281,22 @@ const server = http.createServer(async (req, res) => {
 function lanIps() {
   const out = [];
   const ifs = os.networkInterfaces();
+  const skip = /^(lo|docker|br-|veth|virbr|tun|tap|tailscale|wg|zt|ppp|vmnet|utun)/i;
   for (const name of Object.keys(ifs)) {
+    if (skip.test(name)) continue;
     for (const ni of ifs[name] || []) {
-      if (ni.family === 'IPv4' && !ni.internal) out.push(ni.address);
+      if (ni.family === 'IPv4' && !ni.internal &&
+          !/^169\.254\./.test(ni.address) &&
+          !/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ni.address)) {
+        out.push(ni.address);
+      }
     }
   }
+  // 常见局域网网段优先
+  const rank = ip => /^192\.168\./.test(ip) ? 0
+    : /^10\./.test(ip) ? 1
+    : /^172\.(1[6-9]|2\d|3[01])\./.test(ip) ? 2 : 3;
+  out.sort((a, b) => rank(a) - rank(b));
   return out;
 }
 
