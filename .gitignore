@@ -8,7 +8,7 @@
 # 运行时数据目录
 data/
 
-# 安卓模块运行时文件（模块源码位于 module/）
+# Android 安装版运行时文件（服务源码位于 app-payload/）
 *.pid
 auth.conf
 config.conf

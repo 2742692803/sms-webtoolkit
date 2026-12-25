@@ -212,7 +212,7 @@ if [ "$PATH_ONLY" = "/api/entry" ] && [ "$METHOD" = "POST" ]; then
   exit 0
 fi
 
-# ---------------- 设备信息（模块版：本机单设备）----------------
+# ---------------- 设备信息（手机端：本机单设备）----------------
 if [ "$PATH_ONLY" = "/api/device/info" ] && [ "$METHOD" = "GET" ]; then
   _model=$(getprop ro.product.model 2>/dev/null)
   _serial="local"
@@ -222,7 +222,7 @@ if [ "$PATH_ONLY" = "/api/device/info" ] && [ "$METHOD" = "GET" ]; then
   exit 0
 fi
 
-# ---------------- 设备列表（模块版：固定一个本地设备）----------------
+# ---------------- 设备列表（手机端：固定一个本地设备）----------------
 if [ "$PATH_ONLY" = "/api/devices" ] && [ "$METHOD" = "GET" ]; then
   _root=0
   [ -f "$DATA_DIR/use_root" ] && _root=1
@@ -230,13 +230,13 @@ if [ "$PATH_ONLY" = "/api/devices" ] && [ "$METHOD" = "GET" ]; then
   exit 0
 fi
 
-# ---------------- 选中设备（模块版：只有本机，直接返回成功）----------------
+# ---------------- 选中设备（手机端：只有本机，直接返回成功）----------------
 if [ "$PATH_ONLY" = "/api/devices/select" ] && [ "$METHOD" = "POST" ]; then
   reply_json "200 OK" '{"ok":true,"selected":"local"}'
   exit 0
 fi
 
-# ---------------- 切换 root 模式（模块版本身就是 root，此处仅作偏好开关）----------------
+# ---------------- 切换 root 模式（服务本身已 root，此处仅作偏好开关）----------------
 if [ "$PATH_ONLY" = "/api/devices/root" ] && [ "$METHOD" = "POST" ]; then
   read_json_body > /dev/null 2>&1 || true
   _new=$(json_get "$BODY" "useRoot")

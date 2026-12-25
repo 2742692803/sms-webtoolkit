@@ -16,25 +16,17 @@
 | 版本 | 运行环境 | 是否需要电脑 | 下载 |
 |------|---------|-------------|------|
 | **PC 版**（本仓库） | 电脑 + Node.js | 需要 | `git clone` 或 [下载源码](https://github.com/2742692803/sms-webtoolkit/archive/refs/heads/main.zip) |
-| **安卓模块版** | 手机（需 root） | **不需要** | 👉 [**发布页面下载**](https://github.com/2742692803/sms-webtoolkit/releases) |
+| **Android 安装版（APK）** | 手机（需 root） | **不需要** | 👉 [**发布页面下载**](https://github.com/2742692803/sms-webtoolkit/releases) |
 
-### 安卓模块版（Magisk / KernelSU）
+### Android 安装版（APK）
 
-不想用电脑？直接在手机上跑。基于 root 权限读取短信，**不需要 adb、不需要连接电脑**。
+不想用电脑？直接安装 APK：以 root 权限部署常驻守护进程，App 只用于启动/停止服务和修改配置，网页用系统浏览器打开 `http://127.0.0.1:8080/`，**不需要 adb、不需要连接电脑**。
 
-> ⚠️ **测试状态**：模块未在完整 Magisk/KernelSU 安装环境中做端到端测试，仅在真机临时目录验证了接口。请自行评估风险。
+1. 在 [Releases 发布页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 `sms-webtoolkit-app.apk`（或本地执行 `./build-app.sh` 构建）
+2. 安装并打开 App，首次点「启动/重启」时允许 root 授权（Magisk / KernelSU / APatch）
+3. 点「🌐 浏览器打开」或直接访问 `http://<手机IP>:8080`，默认密码 `123456`
 
-1. 前往 **[Releases 发布页面](https://github.com/2742692803/sms-webtoolkit/releases)** 下载 `sms-webtoolkit-v1.5.0.zip`
-2. 打开 KernelSU / Magisk 管理器 →「模块」→「从本地安装」→ 选择该 zip
-3. 重启手机
-
-重启后服务自动启动，浏览器访问 `http://<手机IP>:8080`，默认密码 `123456`。
-
-> 下载后请核对校验和：
->
-> ```
-> sha256: 32ece1cc10c464f552b62813e1f13e83753e661e103ca006b93ae1841c77bcf5
-> ```
+配置（端口、监听范围、安全入口、密码、开机自启）与启动/停止服务均在 App 内完成，详见 [APP.md](APP.md)。
 
 ## 快速上手（PC 版）
 
@@ -111,11 +103,6 @@ SAFE_ENTRY=1 node server.js   # 开启随机安全入口
 访问 `/<入口>` 登录成功后自动跳回根域名，之后正常使用无需入口前缀。
 登录过期或退出后会自动跳回安全入口，详见 [DEPLOY.md](DEPLOY.md)。
 
-## Android 安装版（APK）
-
-不想插电脑？直接安装 App 版：以 root 权限部署常驻守护进程，App 只负责启停服务与改配置，网页用系统浏览器打开。
-构建：`./build-app.sh` → `sms-webtoolkit-app.apk`，详见 [APP.md](APP.md)。
-
 ## 部署
 
 完整部署说明（后台运行、端口配置、面板部署、排错）见 [DEPLOY.md](DEPLOY.md)。
@@ -185,13 +172,15 @@ sms-viewer/
 ├── index.html     # 前端：登录 / 连接设备 / 短信列表 / 发送
 ├── assets/
 │   └── SmsSender.dex  # 内置发送类（app_process 加载，root 直调 isms）
-├── module/        # 安卓模块版源码（Magisk / KernelSU）
-│   ├── module.prop
-│   ├── customize.sh     # 模块安装脚本
-│   ├── service.sh       # 开机自启钩子
+├── app/           # Android 安装版源码（纯原生控制端）
+│   └── src/main/java/com/smswebtoolkit/app/MainActivity.java
+├── app-payload/   # App 内置 root 守护进程（打进 APK 的 assets/payload.zip）
 │   ├── bin/             # 请求处理器与服务启停
 │   ├── lib/core.sh      # HTTP/认证/短信解析
-│   └── webroot/index.html  # 模块版前端（兼 WebUI 入口）
+│   ├── webroot/index.html  # 手机端前端
+│   └── assets/SmsSender.dex
+├── build-app.sh   # Android APK 构建脚本
+├── APP.md         # Android 安装版说明
 ├── API.md         # API 文档（命令行调用）
 ├── DEPLOY.md      # 部署指南
 ├── LICENSE        # MIT

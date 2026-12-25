@@ -2,8 +2,8 @@
 # ===================================================================
 #  SMS WebToolkit · Android 安装版打包脚本
 #
-#  生成可直接安装的 APK：内含 root 守护进程（复用 module/ 下已验证的
-#  shell HTTP 服务 + SmsSender.dex）+ WebView 启动器。
+#  生成可直接安装的 APK：内含 root 守护进程（app-payload/ 下的
+#  shell HTTP 服务 + SmsSender.dex）与原生控制界面。
 #
 #  用法:
 #    ./build-app.sh                    # 生成 sms-webtoolkit-app.apk
@@ -53,7 +53,7 @@ mkdir -p "$WORK"/{classes,dex,res,gen}
 
 # ---------- 1. 打包内置 root 服务 payload ----------
 echo "==> 打包内置 root 服务 (payload.zip)"
-( cd module && zip -rq "../$WORK/payload.zip" \
+( cd app-payload && zip -rq "../$WORK/payload.zip" \
     bin lib webroot assets -x '*.DS_Store' )
 unzip -l "$WORK/payload.zip" | sed -n '4,$p' | head -15
 

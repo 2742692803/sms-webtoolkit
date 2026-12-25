@@ -7,7 +7,7 @@
 LC_ALL=C
 export LC_ALL
 
-# MODDIR 由调用方（handler.sh）传入模块根目录；此处仅做兜底
+# MODDIR 由调用方（handler.sh）传入服务根目录；此处仅做兜底
 [ -z "$MODDIR" ] && { MODDIR=${0%/*}; MODDIR=${MODDIR%/*}; }
 DATA_DIR=/data/adb/sms-webtoolkit
 CONF_FILE=$DATA_DIR/config.conf

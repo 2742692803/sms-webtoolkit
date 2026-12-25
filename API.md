@@ -2,7 +2,7 @@
 
 SMS WebToolkit 提供 HTTP JSON API，可用 `curl` 等命令行工具直接调用。
 
-> 本文档以 **PC 版**为准；文末列出**安卓模块版**的差异。
+> 本文档以 **PC 版**为准；文末列出 **Android 安装版（手机端守护进程）** 的差异。
 
 ---
 
@@ -10,7 +10,7 @@ SMS WebToolkit 提供 HTTP JSON API，可用 `curl` 等命令行工具直接调�
 
 | 项 | 说明 |
 |----|------|
-| 默认地址 | `http://127.0.0.1:3000`（模块版 `http://127.0.0.1:8080`） |
+| 默认地址 | `http://127.0.0.1:3000`（手机端 `http://127.0.0.1:8080`） |
 | 安全入口 | 默认关闭；开启 `SAFE_ENTRY` 后**仅未登录时**需在路径前加 `/<入口>`，否则 404；登录成功后跳回根域名，之后无需前缀 |
 
 > 若开启了安全入口，未登录时登录接口为 `http://127.0.0.1:3000/eyu7vpxis4/api/login`；
@@ -468,20 +468,20 @@ curl -sf -b "$COOKIE" -X POST "$BASE/api/sms/send" \
 
 ---
 
-## 六、安卓模块版差异
+## 六、Android 安装版（手机端）差异
 
-模块版运行在手机本地（默认 `http://127.0.0.1:8080`），是**单设备**形态：
+手机端守护进程由 App 以 root 启动（默认 `http://127.0.0.1:8080`），是**单设备**形态：
 
 | 接口 | 差异 |
 |------|------|
 | `GET /api/devices` | 固定返回单个本地设备 `serial: "local"`，`selected: "local"` |
 | `POST /api/devices/select` | 始终返回成功（只有本机） |
-| `POST /api/devices/root` | 仅记录偏好开关；模块本身已 root |
+| `POST /api/devices/root` | 仅记录偏好开关；服务本身已 root |
 | `POST /api/devices`、`DELETE /api/devices`、`/api/devices/rename` | **不存在** |
 | `GET /api/device/adb-info` | **不存在** |
 | 其余接口 | 与 PC 版一致 |
 
-模块版调用示例：
+手机端调用示例：
 
 ```bash
 BASE="http://127.0.0.1:8080"

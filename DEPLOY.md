@@ -9,23 +9,15 @@ SMS WebToolkit 零依赖，无需 `npm install`，直接用 Node 运行即可。
 | 版本 | 适合 | 下载 |
 |------|------|------|
 | **PC 版**（本仓库） | 电脑上跑，用 adb 连手机 | `git clone` 本仓库 |
-| **安卓模块版** | 手机上跑，需 root，**不需要电脑** | [**Releases 发布页面**](https://github.com/2742692803/sms-webtoolkit/releases) |
+| **Android 安装版** | 手机上跑，需 root，**不需要电脑** | [**Releases 发布页面**](https://github.com/2742692803/sms-webtoolkit/releases) |
 
-### 安卓模块版安装步骤
+### Android 安装版步骤
 
-> ⚠️ **测试状态**：模块未在完整 Magisk/KernelSU 安装环境中做端到端测试，仅在真机临时目录验证了接口。请自行评估风险。
+1. 在 [Releases 页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 `sms-webtoolkit-app.apk`（或本地 `./build-app.sh` 构建）
+2. 安装并打开 App，点「启动/重启」时允许 root 授权（Magisk / KernelSU / APatch）
+3. 点「🌐 浏览器打开」或访问 `http://<手机IP>:8080`，默认密码 `123456`
 
-1. 在 [Releases 页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 `sms-webtoolkit-v1.5.0.zip`
-2. KernelSU / Magisk 管理器 →「模块」→「从本地安装」→ 选择该 zip
-3. 重启手机
-
-重启后服务自动启动，浏览器访问 `http://<手机IP>:8080`，默认密码 `123456`。
-
-核对校验和：
-
-```
-sha256: 32ece1cc10c464f552b62813e1f13e83753e661e103ca006b93ae1841c77bcf5
-```
+App 内可修改端口、监听范围、安全入口、访问密码与开机自启，详见 [APP.md](APP.md)。
 
 > 下面是 **PC 版**的部署说明。
 
@@ -203,7 +195,6 @@ SAFE_ENTRY=my-secret node server.js  # 自定义安全入口
 | 自定义 | 输入 3–64 位字母/数字/下划线/连字符 |
 
 入口变化后页面会跳回根域名，已登录会话继续有效，无需重新登录。
-安卓模块版修改入口时还会自动更新 KernelSU WebUI 跳转地址，WebUI 按钮始终可用。
 
 > 首次启动时也可用环境变量 `SAFE_ENTRY=1` 或 `SAFE_ENTRY=my-secret` 预设入口；
 > 之后以 `.entry` 为准，网页管理的结果在重启后保持。

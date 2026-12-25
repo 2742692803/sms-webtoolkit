@@ -3,7 +3,7 @@
 #  SMS WebToolkit · 服务启动脚本
 #  由 service.sh 在开机后调用，也可手动执行。
 # ===================================================================
-# start.sh 位于模块 bin/ 下，MODDIR 应为模块根目录
+# start.sh 位于服务 bin/ 下，MODDIR 应为服务根目录
 _SELFDIR=${0%/*}
 case "$_SELFDIR" in
   */bin) MODDIR=${_SELFDIR%/*} ;;
