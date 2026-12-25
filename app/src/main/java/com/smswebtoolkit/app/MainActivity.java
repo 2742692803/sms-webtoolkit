@@ -81,6 +81,8 @@ public class MainActivity extends Activity {
 
     private void buildUi() {
         ScrollView scroll = new ScrollView(this);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xFFF5F6FA);
@@ -128,7 +130,7 @@ public class MainActivity extends Activity {
         row2.addView(makeBtn("日志", v -> showLog()), btnParam());
         card.addView(row2);
 
-        scroll.addView(card, new LinearLayout.LayoutParams(
+        content.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView hint = new TextView(this);
@@ -141,7 +143,9 @@ public class MainActivity extends Activity {
                 "2. 首次启动需要 root 授权（Magisk / KernelSU / APatch），用于部署服务与读写短信。\n" +
                 "3. 服务独立于本应用常驻运行，退出本应用后仍可继续用浏览器访问。\n" +
                 "4. 无 root 时也可进入并预置配置，获得授权后点「启动/重启」生效。");
-        scroll.addView(hint, new LinearLayout.LayoutParams(
+        content.addView(hint, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroll.addView(content, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(scroll);
