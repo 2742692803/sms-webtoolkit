@@ -453,6 +453,27 @@
 </div>
 
 <script>
+// KernelSU WebUI 用 file:// / ksu WebView 加载此页，此时相对 API 不可用。
+// 检测到非 http(s) 协议时，直接跳转到本机服务地址，由服务提供同一份页面。
+(function () {
+  var proto = (window.location.protocol || '').toLowerCase();
+  if (proto !== 'http:' && proto !== 'https:') {
+    var target = 'http://127.0.0.1:8080/';
+    document.addEventListener('DOMContentLoaded', function () {
+      document.body.innerHTML =
+        '<div style="font-family:-apple-system,sans-serif;text-align:center;' +
+        'padding:48px 20px;line-height:1.8">' +
+        '<h1 style="font-size:18px">正在打开短信工具箱…</h1>' +
+        '<p style="font-size:13px;color:#6b7280">若未自动跳转，请点下方链接</p>' +
+        '<a href="' + target + '" style="color:#2563eb;font-size:14px">' + target + '</a>' +
+        '<p style="font-size:12px;color:#6b7280;margin-top:20px">' +
+        '打不开请确认模块已启用并重启手机</p></div>';
+    });
+    window.location.replace(target);
+    return;   // 不再执行后续页面逻辑
+  }
+})();
+
 const $ = (id) => document.getElementById(id);
 
 /* ==================== 通用 ==================== */
