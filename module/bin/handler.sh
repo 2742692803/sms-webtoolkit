@@ -22,25 +22,39 @@ load_safe_entry
 
 read_request || exit 0
 
-# ---------------- 安全入口拦截（默认关闭）----------------
+# ---------------- 安全入口：仅未登录时需要 ----------------
+SESSION_OK=0
+session_valid && SESSION_OK=1
+HAS_ENTRY=0
 if [ -n "$SAFE_ENTRY" ]; then
   case "$PATH_ONLY" in
-    "$SAFE_ENTRY"|"$SAFE_ENTRY"/*)
-      PATH_ONLY=${PATH_ONLY#"$SAFE_ENTRY"}
-      [ -z "$PATH_ONLY" ] && PATH_ONLY="/"
-      ;;
-    *)
-      printf 'HTTP/1.1 404 Not Found\r\nContent-Length: 13\r\nConnection: close\r\n\r\n404 Not Found'
+    "$SAFE_ENTRY"|"$SAFE_ENTRY"/*) HAS_ENTRY=1 ;;
+  esac
+fi
+# 未登录且不带入口前缀：一律 404，不泄露服务信息
+if [ -n "$SAFE_ENTRY" ] && [ "$HAS_ENTRY" = "0" ] && [ "$SESSION_OK" = "0" ]; then
+  printf 'HTTP/1.1 404 Not Found\r\nContent-Length: 13\r\nConnection: close\r\n\r\n404 Not Found'
+  exit 0
+fi
+# 已登录访问安全入口：跳转回原域名根路径
+if [ "$HAS_ENTRY" = "1" ] && [ "$SESSION_OK" = "1" ]; then
+  case "$PATH_ONLY" in
+    "$SAFE_ENTRY"|"$SAFE_ENTRY"/)
+      printf 'HTTP/1.1 302 Found\r\nLocation: /\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
       exit 0
       ;;
   esac
+fi
+if [ "$HAS_ENTRY" = "1" ]; then
+  PATH_ONLY=${PATH_ONLY#"$SAFE_ENTRY"}
+  [ -z "$PATH_ONLY" ] && PATH_ONLY="/"
 fi
 
 # ---------------- 静态页面 ----------------
 case "$PATH_ONLY" in
   /|/index.html)
     if [ "$METHOD" = "GET" ] || [ "$METHOD" = "HEAD" ]; then
-      send_index; exit 0
+      send_index "$HAS_ENTRY"; exit 0
     fi
     ;;
 esac
@@ -81,7 +95,7 @@ if [ "$PATH_ONLY" = "/api/login" ] && [ "$METHOD" = "POST" ]; then
     rm -f "$_LF"
     _tok=$(new_session)
     hdr "200 OK" "application/json; charset=utf-8"
-    printf "Set-Cookie: sms_session=%s; Path=${SAFE_ENTRY:-/}; HttpOnly; SameSite=Strict; Max-Age=43200\r\n" "$_tok"
+    printf "Set-Cookie: sms_session=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200\r\n" "$_tok"
     printf '\r\n{"ok":true}'
     exit 0
   else
@@ -110,7 +124,7 @@ if [ "$PATH_ONLY" = "/api/logout" ] && [ "$METHOD" = "POST" ]; then
   _t=$(get_session_token)
   [ -n "$_t" ] && rm -f "$SESSION_DIR/$_t" 2>/dev/null
   hdr "200 OK" "application/json; charset=utf-8"
-  printf "Set-Cookie: sms_session=; Path=${SAFE_ENTRY:-/}; HttpOnly; SameSite=Strict; Max-Age=0\r\n"
+  printf "Set-Cookie: sms_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0\r\n"
   printf '\r\n{"ok":true}'
   exit 0
 fi

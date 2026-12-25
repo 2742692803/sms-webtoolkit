@@ -111,6 +111,11 @@ SAFE_ENTRY=1 node server.js   # 开启随机安全入口
 访问 `/<入口>` 登录成功后自动跳回根域名，之后正常使用无需入口前缀。
 登录过期或退出后会自动跳回安全入口，详见 [DEPLOY.md](DEPLOY.md)。
 
+## Android 安装版（APK）
+
+不想插电脑？直接安装 App 版：以 root 权限部署常驻守护进程，内置 WebView 打开本机 Web 界面。
+构建：`./build-app.sh` → `sms-webtoolkit-app.apk`，详见 [APP.md](APP.md)。
+
 ## 部署
 
 完整部署说明（后台运行、端口配置、面板部署、排错）见 [DEPLOY.md](DEPLOY.md)。

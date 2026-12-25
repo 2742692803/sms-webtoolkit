@@ -399,16 +399,15 @@ save_safe_entry() {
 # ---------- 页面 ----------
 send_index() {
   if [ -f "$MODDIR/webroot/index.html" ]; then
-    # 注入安全入口前缀，供前端拼接 API 路径
-    if [ -n "$SAFE_ENTRY" ]; then
-      _tmp_html="$DATA_DIR/index.$$.html"
-      sed "s|<head>|<head><script>window.__SAFE_ENTRY__=\"$SAFE_ENTRY\";</script>|" \
-        "$MODDIR/webroot/index.html" > "$_tmp_html"
-      reply_html "200 OK" "$_tmp_html"
-      rm -f "$_tmp_html" 2>/dev/null
-    else
-      reply_html "200 OK" "$MODDIR/webroot/index.html"
-    fi
+    # 仅通过安全入口进入的登录页需要带前缀请求 API；已登录在根域名则为空串。
+    # __SAFE_ENTRY_PATH__ 供会话过期/退出后跳回入口，仅出现在已授权返回的页面中。
+    _api_entry=""
+    [ "${1:-0}" = "1" ] && _api_entry="$SAFE_ENTRY"
+    _tmp_html="$DATA_DIR/index.$$.html"
+    sed "s|<head>|<head><script>window.__SAFE_ENTRY__=\"$_api_entry\";window.__SAFE_ENTRY_PATH__=\"$SAFE_ENTRY\";</script>|" \
+      "$MODDIR/webroot/index.html" > "$_tmp_html"
+    reply_html "200 OK" "$_tmp_html"
+    rm -f "$_tmp_html" 2>/dev/null
   else
     reply_text "500 Internal Server Error" "页面文件缺失"
   fi

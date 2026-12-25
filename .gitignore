@@ -16,6 +16,10 @@ sessions/
 
 # 构建产物
 *.zip
+sms-webtoolkit-app.apk
+*.idsig
+.app-build/
+app/release.keystore
 
 # 依赖
 node_modules/
