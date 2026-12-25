@@ -200,6 +200,10 @@
   .entryActions button { flex: 1; min-width: 100px; }
   .entryCustom { display: flex; gap: 8px; align-items: center; }
   .entryCustom input { flex: 1; }
+  .tokenCmdBox { margin-top: 12px; }
+  .tokenCmdBox code { flex: 1; background: #eef2ff; color: #3730a3; padding: 8px 10px;
+                      border-radius: 6px; font-size: 12px; line-height: 1.5;
+                      word-break: break-all; white-space: pre-wrap; }
 
   /* ---------- 弹窗 ---------- */
   .modalMask { position: fixed; inset: 0; background: rgba(15,23,42,.45);
@@ -469,6 +473,13 @@
     <div class="entryActions">
       <button type="button" id="tokenRandomBtn" class="secondary">随机生成</button>
       <button type="button" id="tokenDisableBtn" class="secondary">清空</button>
+    </div>
+    <div id="tokenCmdBox" class="tokenCmdBox hidden">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">测试命令（带 token，无需安全入口）：</div>
+      <div style="display:flex;gap:8px;align-items:flex-start;">
+        <code id="tokenCmd"></code>
+        <button type="button" id="tokenCopyBtn" class="secondary">复制</button>
+      </div>
     </div>
     <div id="tokenMsg" class="msg"></div>
   </div>
@@ -1177,13 +1188,18 @@ async function refreshTokenStatus() {
         '<code>Authorization: Bearer &lt;token&gt;</code> 或 ' +
         '<code>X-API-Token: &lt;token&gt;</code>，无需关心安全入口。<br>' +
         '重新生成会使旧 token 立即失效。</span>';
+      $('tokenCmd').textContent = 'curl -H "Authorization: Bearer ' + data.token +
+        '" "' + location.origin + '/api/sms?limit=1"';
+      $('tokenCmdBox').classList.remove('hidden');
     } else {
       $('tokenStatus').innerHTML =
         '状态：<b>未生成</b><br>' +
         '<span style="color:var(--muted)">点「随机生成」后，外部程序带上 token 即可调用 API，无需安全入口前缀。</span>';
+      $('tokenCmdBox').classList.add('hidden');
     }
   } catch (e) {
     $('tokenStatus').textContent = '获取状态失败：' + e.message;
+    $('tokenCmdBox').classList.add('hidden');
   }
 }
 
@@ -1201,6 +1217,17 @@ async function changeToken(action) {
 }
 $('tokenRandomBtn').addEventListener('click', () => changeToken('rotate'));
 $('tokenDisableBtn').addEventListener('click', () => changeToken('disable'));
+$('tokenCopyBtn').addEventListener('click', async () => {
+  const text = $('tokenCmd').textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    setMsg($('tokenMsg'), '✅ 命令已复制', 'ok');
+  } catch (_) {
+    const r = document.createRange(); r.selectNodeContents($('tokenCmd'));
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    setMsg($('tokenMsg'), '已选中命令，请按 Ctrl+C 复制', 'ok');
+  }
+});
 
 /* ==================== 启动 ==================== */
 (async function boot() {
