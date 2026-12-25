@@ -3,7 +3,9 @@ package com.smswebtoolkit.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -11,10 +13,6 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -38,12 +36,10 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * 短信网页工具箱 · Android 安装版
+ * 短信网页工具箱 · Android 安装版（纯原生控制端）
  *
- * 有 root 时：把内置的服务端（shell HTTP 守护进程 + SmsSender.dex）部署到
- * /data/adb/sms-webtoolkit 并启动常驻守护进程，WebView 访问本机 Web 界面。
- * 无 root 时：同样可进入 App，查看说明并修改配置（端口/监听/安全入口/密码/自启），
- * 获得 root 授权后点「启动服务」即可应用配置并启动守护进程。
+ * 只负责：申请 root、部署/启动常驻守护进程、启停服务、修改配置、查看日志。
+ * 网页界面通过系统浏览器访问 http://127.0.0.1:<端口>/，App 内不嵌入 WebView。
  */
 public class MainActivity extends Activity {
 
@@ -57,8 +53,8 @@ public class MainActivity extends Activity {
     private static final String AUTOSTART_SH = "/data/adb/service.d/sms-webtoolkit.sh";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private WebView webView;
     private TextView statusView;
+    private TextView infoView;
     private SharedPreferences prefs;
     private boolean rootOk = false;
 
@@ -75,80 +71,96 @@ public class MainActivity extends Activity {
         startInit();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (rootOk || isPortOpen()) refreshStatus();
+    }
+
     /* ==================== 界面 ==================== */
 
     private void buildUi() {
+        ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xFFF5F6FA);
+        root.setPadding(dp(16), dp(18), dp(16), dp(24));
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setBackgroundColor(0xFFFFFFFF);
-        bar.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundColor(0xFFFFFFFF);
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+
+        TextView title = new TextView(this);
+        title.setText("📱 短信网页工具箱");
+        title.setTextSize(18);
+        title.setTextColor(0xFF24292F);
+        card.addView(title);
+
+        statusView = new TextView(this);
+        statusView.setText("正在检查 root…");
+        statusView.setTextSize(13);
+        statusView.setTextColor(0xFF6B7280);
+        statusView.setPadding(0, dp(10), 0, 0);
+        card.addView(statusView);
+
+        infoView = new TextView(this);
+        infoView.setTextSize(12);
+        infoView.setTextColor(0xFF6B7280);
+        infoView.setPadding(0, dp(8), 0, 0);
+        infoView.setLineSpacing(dp(3), 1f);
+        card.addView(infoView);
 
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
         row1.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView title = new TextView(this);
-        title.setText("📱 短信网页工具箱");
-        title.setTextSize(15);
-        title.setTextColor(0xFF24292F);
-        row1.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        statusView = new TextView(this);
-        statusView.setText("正在检查 root…");
-        statusView.setTextSize(12);
-        statusView.setTextColor(0xFF6B7280);
-        row1.addView(statusView);
-        bar.addView(row1, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row1.setPadding(0, dp(16), 0, 0);
+        row1.addView(makeBtn("⚙ 配置", v -> showConfigDialog()), btnParam());
+        row1.addView(makeBtn("启动/重启", v -> restartService()), btnParam());
+        row1.addView(makeBtn("停止", v -> stopService()), btnParam());
+        card.addView(row1);
 
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.setGravity(Gravity.CENTER_VERTICAL);
         row2.setPadding(0, dp(8), 0, 0);
+        row2.addView(makeBtn("🌐 浏览器打开", v -> openInBrowser()), btnParam());
+        row2.addView(makeBtn("日志", v -> showLog()), btnParam());
+        card.addView(row2);
 
-        row2.addView(makeBtn("⚙ 配置", v -> showConfigDialog()));
-        row2.addView(makeBtn("启动/重启", v -> restartService()));
-        row2.addView(makeBtn("停止", v -> stopService()));
-        row2.addView(makeBtn("日志", v -> showLog()));
-
-        bar.addView(row2, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(bar, new LinearLayout.LayoutParams(
+        scroll.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        webView = new WebView(this);
-        WebSettings ws = webView.getSettings();
-        ws.setJavaScriptEnabled(true);
-        ws.setDomStorageEnabled(true);
-        ws.setAllowFileAccess(false);
-        ws.setAllowContentAccess(false);
-        ws.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        ws.setUseWideViewPort(true);
-        ws.setLoadWithOverviewMode(true);
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                String url = request.getUrl().toString();
-                return !url.startsWith(webOrigin()) && !url.startsWith("http://localhost:");
-            }
-        });
-        root.addView(webView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        TextView hint = new TextView(this);
+        hint.setTextSize(12);
+        hint.setTextColor(0xFF6B7280);
+        hint.setPadding(dp(2), dp(16), dp(2), 0);
+        hint.setLineSpacing(dp(3), 1f);
+        hint.setText("使用说明：\n" +
+                "1. 本应用仅用于启动/停止守护进程与修改配置，网页需在系统浏览器中打开。\n" +
+                "2. 首次启动需要 root 授权（Magisk / KernelSU / APatch），用于部署服务与读写短信。\n" +
+                "3. 服务独立于本应用常驻运行，退出本应用后仍可继续用浏览器访问。\n" +
+                "4. 无 root 时也可进入并预置配置，获得授权后点「启动/重启」生效。");
+        scroll.addView(hint, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        setContentView(root);
+        setContentView(scroll);
     }
 
     private Button makeBtn(String text, View.OnClickListener listener) {
         Button b = new Button(this);
         b.setText(text);
-        b.setTextSize(12);
-        b.setPadding(dp(10), dp(4), dp(10), dp(4));
+        b.setTextSize(13);
+        b.setPadding(dp(10), dp(6), dp(10), dp(6));
         b.setOnClickListener(listener);
         return b;
+    }
+
+    private LinearLayout.LayoutParams btnParam() {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        p.rightMargin = dp(6);
+        return p;
     }
 
     private int dp(int v) {
@@ -176,6 +188,34 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 刷新状态文字与服务地址 */
+    private void refreshStatus() {
+        final boolean running = isPortOpen();
+        ui.post(() -> {
+            statusView.setText(rootOk
+                    ? (running ? "✅ root 已授权 · 服务运行中" : "✅ root 已授权 · 服务未启动")
+                    : "⚠️ 未获得 root 权限 · 可先点「⚙ 配置」");
+            statusView.setTextColor(rootOk ? 0xFF15803D : 0xFFB45309);
+            infoView.setText("访问地址：" + (running ? webOrigin() + "/" : "（服务未运行）") +
+                    "\n监听范围：" + (bindAll ? "所有网卡 0.0.0.0:" + port : "仅本机 127.0.0.1:" + port) +
+                    "\n安全入口：" + (TextUtils.isEmpty(prefs.getString("entry", ""))
+                            ? "关闭" : "/" + prefs.getString("entry", "") + "（仅未登录时需要）"));
+        });
+    }
+
+    private void openInBrowser() {
+        if (!isPortOpen()) {
+            toast("服务未运行，请先点「启动/重启」");
+            return;
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(webOrigin() + "/"));
+            startActivity(i);
+        } catch (Exception e) {
+            toast("未找到可用浏览器");
+        }
+    }
+
     /* ==================== 初始化 ==================== */
 
     private void startInit() {
@@ -183,32 +223,14 @@ public class MainActivity extends Activity {
             RootResult r = execRoot("id -u");
             rootOk = (r.code == 0 && "0".equals(r.out.trim()));
             if (!rootOk) {
-                setStatus("⚠️ 未获得 root · 可先点「⚙ 配置」");
-                ui.post(this::showNoRootPage);
+                refreshStatus();
                 return;
             }
             setStatus("✅ root 已授权，正在部署服务…");
-            if (!deployAndStart()) return;
-            ui.post(() -> webView.loadUrl(webOrigin() + "/"));
-            setStatus("✅ 服务运行中 · 127.0.0.1:" + port);
+            if (deployAndStart()) {
+                refreshStatus();
+            }
         }, "sms-init").start();
-    }
-
-    private void showNoRootPage() {
-        String html = "<!DOCTYPE html><html lang='zh-CN'><head><meta charset='UTF-8'>" +
-                "<meta name='viewport' content='width=device-width,initial-scale=1'>" +
-                "<style>body{font-family:-apple-system,sans-serif;background:#f5f6fa;color:#24292f;" +
-                "padding:28px 20px;line-height:1.8}h1{font-size:20px;margin-bottom:12px}" +
-                "p{font-size:14px;color:#6b7280;margin-bottom:10px}" +
-                ".card{background:#fff;border:1px solid #e2e5ee;border-radius:12px;padding:20px}" +
-                "code{background:#eef2ff;padding:2px 6px;border-radius:4px;color:#3730a3}</style></head>" +
-                "<body><div class='card'><h1>🔒 等待 root 授权</h1>" +
-                "<p>当前未获得 root 权限，守护进程尚未启动，短信功能不可用。</p>" +
-                "<p>你也可以先点击上方 <b>⚙ 配置</b> 修改端口、监听范围、安全入口、访问密码和开机自启，配置会保存在本机。</p>" +
-                "<p>设备已 root（Magisk / KernelSU / APatch）时，授权后点上方 <b>启动/重启</b> 即会应用配置并启动服务。</p>" +
-                "<p>排查命令：<code>su -c id</code> 应返回 <code>uid=0</code>。</p>" +
-                "</div></body></html>";
-        webView.loadDataWithBaseURL("about:blank", html, "text/html", "UTF-8", null);
     }
 
     /** 部署内置服务并启动守护进程，返回是否成功 */
@@ -382,6 +404,7 @@ public class MainActivity extends Activity {
                 .putString("entry", entryVal)
                 .putBoolean("autostart", autostart)
                 .apply();
+        refreshStatus();
 
         if (!rootOk) {
             toast("已保存到本机，获得 root 并启动服务后生效");
@@ -425,8 +448,8 @@ public class MainActivity extends Activity {
                 setStatus("❌ 服务未监听 " + port + " 端口");
                 return;
             }
-            ui.post(() -> webView.loadUrl(webOrigin() + "/"));
-            setStatus("✅ 配置已保存并生效 · 127.0.0.1:" + port);
+            refreshStatus();
+            toast("配置已保存并生效");
         }, "sms-config").start();
     }
 
@@ -473,15 +496,15 @@ public class MainActivity extends Activity {
                 RootResult r = execRoot("id -u");
                 rootOk = (r.code == 0 && "0".equals(r.out.trim()));
                 if (!rootOk) {
-                    setStatus("⚠️ 未获得 root，无法启动守护进程");
-                    ui.post(this::showNoRootPage);
+                    refreshStatus();
+                    toast("未获得 root，无法启动守护进程");
                     return;
                 }
             }
             setStatus("⏳ 启动/重启服务…");
             if (deployAndStart()) {
-                ui.post(() -> webView.loadUrl(webOrigin() + "/"));
-                setStatus("✅ 服务运行中 · 127.0.0.1:" + port);
+                refreshStatus();
+                toast("服务已启动");
             }
         }, "sms-start").start();
     }
@@ -489,7 +512,7 @@ public class MainActivity extends Activity {
     private void stopService() {
         if (!rootOk) { toast("守护进程未运行"); return; }
         setStatus("⏳ 停止服务…");
-        runAsync("sh " + STOP_SH, "⏹ 服务已停止", null);
+        runAsync("sh " + STOP_SH, "⏹ 服务已停止", () -> refreshStatus());
     }
 
     private void showLog() {
@@ -564,25 +587,28 @@ public class MainActivity extends Activity {
         return i < 0 ? s.trim() : s.substring(0, i).trim();
     }
 
+    private boolean isPortOpen() {
+        return checkPort(300);
+    }
+
     private boolean waitForPort(int timeoutMs) {
         long end = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < end) {
-            Socket s = new Socket();
-            try {
-                s.connect(new InetSocketAddress("127.0.0.1", port), 250);
-                return true;
-            } catch (IOException ignored) {
-                try { Thread.sleep(150); } catch (InterruptedException e) { break; }
-            } finally {
-                try { s.close(); } catch (IOException ignored) {}
-            }
+            if (checkPort(250)) return true;
+            try { Thread.sleep(150); } catch (InterruptedException e) { break; }
         }
         return false;
     }
 
-    @Override
-    public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) webView.goBack();
-        else super.onBackPressed();
+    private boolean checkPort(int connectTimeoutMs) {
+        Socket s = new Socket();
+        try {
+            s.connect(new InetSocketAddress("127.0.0.1", port), connectTimeoutMs);
+            return true;
+        } catch (IOException ignored) {
+            return false;
+        } finally {
+            try { s.close(); } catch (IOException ignored) {}
+        }
     }
 }

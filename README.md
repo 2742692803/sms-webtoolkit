@@ -113,7 +113,7 @@ SAFE_ENTRY=1 node server.js   # 开启随机安全入口
 
 ## Android 安装版（APK）
 
-不想插电脑？直接安装 App 版：以 root 权限部署常驻守护进程，内置 WebView 打开本机 Web 界面。
+不想插电脑？直接安装 App 版：以 root 权限部署常驻守护进程，App 只负责启停服务与改配置，网页用系统浏览器打开。
 构建：`./build-app.sh` → `sms-webtoolkit-app.apk`，详见 [APP.md](APP.md)。
 
 ## 部署
