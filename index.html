@@ -14,6 +14,12 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
          background: var(--bg); color: var(--text); }
+  /* 防御：某些内置浏览器会给出极窄的 layout viewport，
+     导致块级容器被压到一个字宽（中文逐字竖排）。
+     固定最小宽度后，页面横向滚动也不会塌掉。 */
+  html, body { width: 100%; }
+  body { min-width: 320px; }
+  #appView { min-width: 320px; }
   .hidden { display: none !important; }
 
   input[type=password], input[type=text], select {
@@ -30,7 +36,9 @@
   .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
   .field input { width: 100%; }
   .btnFull { width: 100%; padding: 11px; font-size: 15px; }
-  .msg { font-size: 13px; margin-top: 12px; min-height: 18px; }
+  .msg { font-size: 13px; margin-top: 12px; min-height: 18px;
+         width: auto; max-width: 100%; min-width: 0; flex: 0 1 auto;
+         word-break: normal; overflow-wrap: break-word; }
   .msg.err { color: var(--danger); }
   .msg.ok { color: var(--ok); }
 
@@ -149,14 +157,19 @@
     font-family: inherit; outline: none; }
   .sendRow input:focus, .sendRow textarea:focus { border-color: var(--accent); }
   .sendRow textarea { resize: vertical; min-height: 40px; max-height: 120px; }
-  .sendMsg { font-size: 12px; margin-top: 8px; min-height: 16px; }
+  .sendMsg { font-size: 12px; margin-top: 8px; min-height: 16px;
+             width: auto; max-width: 100%; min-width: 0; flex: 0 1 auto;
+             word-break: normal; overflow-wrap: break-word; }
   .sendMsg.err { color: var(--danger); }
   .sendMsg.ok { color: var(--ok); }
   .sendWarn { font-size: 11px; color: var(--muted); margin-top: 8px; }
 
   #error { display: none; background: #fef2f2; color: var(--danger); border: 1px solid #fecaca;
-           border-radius: 8px; padding: 10px 14px; margin: 0 24px 12px; font-size: 13px;
-           white-space: pre-wrap; }
+           border-radius: 8px; padding: 10px 14px; margin: 0 0 12px; font-size: 13px;
+           line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+           overflow-wrap: break-word; height: auto; max-height: none; overflow: visible;
+           /* 保险：强制回到常规文档流并占满父宽，杜绝被压成一字宽的竖排窄条 */
+           position: static; float: none; width: auto; max-width: 100%; min-width: 0; }
   .foot { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
 
   /* ---------- 设备面板（与短信同页）---------- */
@@ -797,8 +810,24 @@ const tbody = $('tbody');
 function setStatus(t, cls) { $('status').textContent = t; $('status').className = cls || ''; }
 function showError(m) {
   const el = $('error');
-  if (m) { el.textContent = m; el.style.display = 'block'; }
-  else el.style.display = 'none';
+  if (!m) { el.style.cssText = ''; return; }
+  el.textContent = m;
+  // 强制复位盒模型与排版，避免任何外部/继承规则把错误框压成 0 高度或一字宽竖排
+  const s = el.style;
+  s.setProperty('display', 'block', 'important');
+  s.setProperty('position', 'static', 'important');
+  s.setProperty('float', 'none', 'important');
+  s.setProperty('width', 'auto', 'important');
+  s.setProperty('max-width', '100%', 'important');
+  s.setProperty('min-width', '0', 'important');
+  s.setProperty('height', 'auto', 'important');
+  s.setProperty('max-height', 'none', 'important');
+  s.setProperty('min-height', '0', 'important');
+  s.setProperty('overflow', 'visible', 'important');
+  s.setProperty('line-height', '1.5', 'important');
+  s.setProperty('white-space', 'pre-wrap', 'important');
+  s.setProperty('word-break', 'break-word', 'important');
+  s.setProperty('overflow-wrap', 'break-word', 'important');
 }
 
 let currentItems = [];   // 当前列表数据，供点击详情时按 id 查找
