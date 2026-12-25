@@ -341,6 +341,7 @@
       <span id="curRootTxt">root</span>
     </label>
     <span id="status">就绪</span>
+    <button id="changePwBtnMain" class="secondary">🔑 密码</button>
     <button id="logoutBtn" class="dangerBtn">退出</button>
   </header>
 
@@ -746,6 +747,7 @@ function openPwModal() {
 }
 function closePwModal() { $('pwModal').classList.add('hidden'); }
 $('changePwBtn').addEventListener('click', openPwModal);
+$('changePwBtnMain').addEventListener('click', openPwModal);
 $('pwCancel').addEventListener('click', closePwModal);
 $('pwModal').addEventListener('click', e => {
   if (e.target === $('pwModal')) closePwModal();
