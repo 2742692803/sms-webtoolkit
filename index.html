@@ -483,7 +483,8 @@
 
 <script>
 // 安全入口前缀由后端注入；未启用时为空串，行为不变
-const SAFE_ENTRY = window.__SAFE_ENTRY__ || '';
+const SAFE_ENTRY = window.__SAFE_ENTRY__ || '';          // 未登录时 API 需带的安全入口前缀
+const SAFE_ENTRY_PATH = window.__SAFE_ENTRY_PATH__ || ''; // 已授权页面获知的安全入口，用于会话过期/退出后跳转
 const $ = (id) => document.getElementById(id);
 
 /* ==================== 通用 ==================== */
@@ -515,6 +516,11 @@ function showLogin() {
   $('appView').classList.add('hidden');
   $('loginView').classList.remove('hidden');
   $('loginPassword').value = '';
+  // 安全入口仅未登录时需要：在根域名显示登录页时，跳到安全入口登录
+  if (SAFE_ENTRY_PATH && !SAFE_ENTRY) {
+    location.replace(location.origin + SAFE_ENTRY_PATH + '/');
+    return;
+  }
   setTimeout(() => $('loginPassword').focus(), 50);
 }
 
@@ -543,6 +549,11 @@ $('loginForm').addEventListener('submit', async (e) => {
     });
     if (!data.ok) return setMsg(msg, data.error || '登录失败', 'err');
     setMsg(msg, '');
+    // 通过安全入口登录成功：跳回原域名根路径，之后正常使用无需入口前缀
+    if (SAFE_ENTRY) {
+      location.replace('/');
+      return;
+    }
     await showMain();
   } catch (err) {
     setMsg(msg, err.message || '网络错误', 'err');
@@ -1075,7 +1086,7 @@ async function refreshEntryStatus() {
         '状态：<b style="color:#15803d">已启用</b><br>' +
         '安全入口：<code>' + escapeHtml(data.entry) + '</code><br>' +
         '完整地址：<code>' + escapeHtml(full) + '</code><br>' +
-        '<span style="color:var(--muted)">不带此路径访问一律 404。</span>';
+        '<span style="color:var(--muted)">未登录时不带此路径访问一律 404；登录成功后自动回到根域名，之后无需入口前缀。</span>';
     } else {
       $('entryStatus').innerHTML =
         '状态：<b>未启用（默认）</b><br>' +
@@ -1101,8 +1112,8 @@ async function changeEntry(action, value) {
       await refreshEntryStatus();
       return;
     }
-    // 入口变化后 Cookie Path 改变，需跳转到新地址重新登录
-    const target = location.origin + (data.entry || '') + '/';
+    // 入口变化后跳回根域名；已登录会话继续有效，无需重新登录
+    const target = location.origin + '/';
     setMsg(msg, '已更新，正在跳转…', 'ok');
     setTimeout(() => { location.href = target; }, 600);
   } catch (e) {

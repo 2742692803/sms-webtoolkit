@@ -642,12 +642,23 @@ const server = http.createServer(async (req, res) => {
   let p = url.pathname;
 
   try {
-    // 安全入口拦截：开启时，不带入口前缀的请求一律 404（不泄露任何服务信息）
-    if (SAFE_ENTRY) {
-      if (p !== SAFE_ENTRY && !p.startsWith(SAFE_ENTRY + '/')) {
-        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-        return res.end('404 Not Found');
-      }
+    // 会话判定提前，供安全入口拦截使用
+    const token = parseCookies(req)[COOKIE_NAME];
+    const session = getSession(token);
+    const hasEntryPrefix = !!SAFE_ENTRY &&
+      (p === SAFE_ENTRY || p.startsWith(SAFE_ENTRY + '/'));
+
+    // 安全入口：仅未登录时需要。未登录且不带入口前缀一律 404，不泄露服务信息。
+    if (SAFE_ENTRY && !hasEntryPrefix && !session) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('404 Not Found');
+    }
+    // 已登录访问安全入口：跳转回原域名根路径
+    if (hasEntryPrefix && session && (p === SAFE_ENTRY || p === SAFE_ENTRY + '/')) {
+      res.writeHead(302, { Location: '/' });
+      return res.end();
+    }
+    if (hasEntryPrefix) {
       p = p.slice(SAFE_ENTRY.length) || '/';
     }
 
@@ -690,8 +701,9 @@ const server = http.createServer(async (req, res) => {
 
       attempts.delete(ip);
       const token = createSession(ip);
+      // Cookie 固定 Path=/：登录成功后会跳回根域名，后续 API 不再需要入口前缀
       res.setHeader('Set-Cookie',
-        `${COOKIE_NAME}=${token}; Path=${SAFE_ENTRY || "/"}; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`);
+        `${COOKIE_NAME}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -699,8 +711,10 @@ const server = http.createServer(async (req, res) => {
         (req.method === 'GET' || req.method === 'HEAD')) {
       return fs.readFile(path.join(WEB_ROOT, 'index.html'), (e, data) => {
         if (e) { res.writeHead(500); return res.end('index.html 读取失败\n'); }
-        // 注入安全入口前缀，供前端拼接 API 路径；关闭时为空串
-        const inject = `<script>window.__SAFE_ENTRY__=${JSON.stringify(SAFE_ENTRY)};</script>`;
+        // 仅通过安全入口进入的登录页需要带前缀请求 API；已登录在根域名则为空串。
+        // __SAFE_ENTRY_PATH__ 供会话过期/退出后跳回入口，仅出现在已授权返回的页面中。
+        const inject = `<script>window.__SAFE_ENTRY__=${JSON.stringify(hasEntryPrefix ? SAFE_ENTRY : '')};` +
+          `window.__SAFE_ENTRY_PATH__=${JSON.stringify(SAFE_ENTRY || '')};</script>`;
         const html = data.toString('utf8').replace('<head>', '<head>' + inject);
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
@@ -715,8 +729,6 @@ const server = http.createServer(async (req, res) => {
 
     /* ---------- 需要登录 ---------- */
 
-    const token = parseCookies(req)[COOKIE_NAME];
-    const session = getSession(token);
     if (!session) {
       return sendJson(res, 401, { ok: false, error: '未登录或会话已过期' });
     }
@@ -724,7 +736,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/logout' && req.method === 'POST') {
       sessions.delete(token);
       res.setHeader('Set-Cookie',
-        `${COOKIE_NAME}=; Path=${SAFE_ENTRY || "/"}; HttpOnly; SameSite=Strict; Max-Age=0`);
+        `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -1213,14 +1225,13 @@ server.listen(PORT, HOST, () => {
   console.log('SMS WebToolkit 已启动');
   console.log(`  监听地址 : ${HOST}:${PORT}`);
   if (HOST === '0.0.0.0') {
-    const suffix = SAFE_ENTRY || '';
-    console.log(`  本机访问 : http://127.0.0.1:${PORT}${suffix}/`);
-    for (const ip of lanIps()) console.log(`  局域网访问: http://${ip}:${PORT}${suffix}/`);
+    console.log(`  本机访问 : http://127.0.0.1:${PORT}/`);
+    for (const ip of lanIps()) console.log(`  局域网访问: http://${ip}:${PORT}/`);
   } else {
-    console.log(`  访问地址 : http://${HOST}:${PORT}${SAFE_ENTRY || ''}/`);
+    console.log(`  访问地址 : http://${HOST}:${PORT}/`);
   }
   if (SAFE_ENTRY) {
-    console.log(`  🔒 安全入口 : ${SAFE_ENTRY}（不带此路径访问一律 404）`);
+    console.log(`  🔒 安全入口 : ${SAFE_ENTRY}（仅未登录时需要；登录后自动回到根域名）`);
   } else {
     console.log('  ℹ️  安全入口 : 未启用（可用 SAFE_ENTRY=1 开启）');
   }
