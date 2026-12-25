@@ -74,7 +74,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (rootOk || isPortOpen()) refreshStatus();
+        refreshStatus();
     }
 
     /* ==================== 界面 ==================== */
@@ -192,32 +192,38 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 刷新状态文字与服务地址 */
+    /** 刷新状态文字与服务地址（端口探测必须在后台线程，避免 NetworkOnMainThreadException） */
     private void refreshStatus() {
-        final boolean running = isPortOpen();
-        ui.post(() -> {
-            statusView.setText(rootOk
-                    ? (running ? "✅ root 已授权 · 服务运行中" : "✅ root 已授权 · 服务未启动")
-                    : "⚠️ 未获得 root 权限 · 可先点「⚙ 配置」");
-            statusView.setTextColor(rootOk ? 0xFF15803D : 0xFFB45309);
-            infoView.setText("访问地址：" + (running ? webOrigin() + "/" : "（服务未运行）") +
-                    "\n监听范围：" + (bindAll ? "所有网卡 0.0.0.0:" + port : "仅本机 127.0.0.1:" + port) +
-                    "\n安全入口：" + (TextUtils.isEmpty(prefs.getString("entry", ""))
-                            ? "关闭" : "/" + prefs.getString("entry", "") + "（仅未登录时需要）"));
-        });
+        new Thread(() -> {
+            final boolean running = isPortOpen();
+            ui.post(() -> {
+                statusView.setText(rootOk
+                        ? (running ? "✅ root 已授权 · 服务运行中" : "✅ root 已授权 · 服务未启动")
+                        : "⚠️ 未获得 root 权限 · 可先点「⚙ 配置」");
+                statusView.setTextColor(rootOk ? 0xFF15803D : 0xFFB45309);
+                infoView.setText("访问地址：" + (running ? webOrigin() + "/" : "（服务未运行）") +
+                        "\n监听范围：" + (bindAll ? "所有网卡 0.0.0.0:" + port : "仅本机 127.0.0.1:" + port) +
+                        "\n安全入口：" + (TextUtils.isEmpty(prefs.getString("entry", ""))
+                                ? "关闭" : "/" + prefs.getString("entry", "") + "（仅未登录时需要）"));
+            });
+        }, "sms-status").start();
     }
 
     private void openInBrowser() {
-        if (!isPortOpen()) {
-            toast("服务未运行，请先点「启动/重启」");
-            return;
-        }
-        try {
-            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(webOrigin() + "/"));
-            startActivity(i);
-        } catch (Exception e) {
-            toast("未找到可用浏览器");
-        }
+        new Thread(() -> {
+            if (!isPortOpen()) {
+                toast("服务未运行，请先点「启动/重启」");
+                return;
+            }
+            ui.post(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(webOrigin() + "/"));
+                    startActivity(i);
+                } catch (Exception e) {
+                    toast("未找到可用浏览器");
+                }
+            });
+        }, "sms-open").start();
     }
 
     /* ==================== 初始化 ==================== */
