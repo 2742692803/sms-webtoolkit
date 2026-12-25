@@ -449,18 +449,14 @@
     <h2>🔒 安全入口</h2>
     <div class="entryStatus" id="entryStatus">加载中…</div>
     <div class="entryActions">
-      <button type="button" id="entryEnableBtn" class="secondary">开启（随机）</button>
+      <button type="button" id="entryRandomBtn" class="secondary">随机</button>
       <button type="button" id="entryDisableBtn" class="secondary">关闭</button>
-      <button type="button" id="entryRotateBtn" class="secondary">重置入口</button>
     </div>
     <div class="entryCustom">
       <input id="entryCustomVal" type="text" placeholder="自定义入口（3-64位字母数字）">
       <button type="button" id="entrySetBtn">设置</button>
     </div>
     <div id="entryMsg" class="msg"></div>
-    <div class="modalActions">
-      <button type="button" id="entryCancel" class="secondary">关闭窗口</button>
-    </div>
   </div>
 </div>
 
@@ -1084,7 +1080,7 @@ function openEntryModal() {
 
 function closeEntryModal() { $('entryModal').classList.add('hidden'); }
 $('entryBtn').addEventListener('click', openEntryModal);
-$('entryCancel').addEventListener('click', closeEntryModal);
+// 点击弹窗外的空白处关闭窗口
 $('entryModal').addEventListener('click', e => {
   if (e.target === $('entryModal')) closeEntryModal();
 });
@@ -1134,13 +1130,8 @@ async function changeEntry(action, value) {
   }
 }
 
-$('entryEnableBtn').addEventListener('click', () => changeEntry('enable'));
+$('entryRandomBtn').addEventListener('click', () => changeEntry('rotate'));
 $('entryDisableBtn').addEventListener('click', () => changeEntry('disable'));
-$('entryRotateBtn').addEventListener('click', () => {
-  if (confirm('重置入口会生成新的随机路径，旧地址将立即失效，确定继续？')) {
-    changeEntry('rotate');
-  }
-});
 $('entrySetBtn').addEventListener('click', () => {
   const val = $('entryCustomVal').value.trim();
   if (!val) return setMsg($('entryMsg'), '请输入自定义入口', 'err');
