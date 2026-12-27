@@ -91,6 +91,16 @@ adb install -r sms-webtoolkit-app.apk
 - **电脑版 `server.js`**：默认端口 3000，通过 adb 连接并控制设备，适合从电脑上批量管理；App 版默认端口 8080，直接在手机本机运行。
 - **数据目录各自独立**：App 版守护进程使用 `/data/adb/sms-webtoolkit`（密码、会话、安全入口配置），电脑版使用项目目录或 `DATA_DIR`。
 
+## 集成到 Fossify Messages
+
+本 App 的守护进程与控制端也已集成进 Fossify Messages，可直接使用完整原生短信 App（含 MMS、备份、拦截、主题等）并内置「设置 → Web service & API」入口：
+
+- 仓库：<https://github.com/2742692803/Messages>
+- 集成说明：<https://github.com/2742692803/Messages/blob/main/WEB_TOOLKIT.md>
+- 中文文档：<https://github.com/2742692803/Messages/blob/main/README_CN.md>
+
+两个版本共用 `/data/adb/sms-webtoolkit` 与 8080 端口，不要同时启用。
+
 ## 排错
 
 - 状态栏显示「未获得 root」：App 仍可进入并修改配置；确认 Magisk/KernelSU 已授予本 App root 后点「启动/重启」，或检查 `su -c id` 是否返回 `uid=0`。

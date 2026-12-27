@@ -19,6 +19,8 @@ SMS WebToolkit 零依赖，无需 `npm install`，直接用 Node 运行即可。
 
 App 内可修改端口、监听范围、安全入口、访问密码与开机自启，详见 [APP.md](APP.md)。
 
+> 如需完整原生短信 App 形态，见 [Fossify Messages 集成版](https://github.com/2742692803/Messages)。
+
 > 下面是 **PC 版**的部署说明。
 
 ---

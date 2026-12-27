@@ -28,6 +28,8 @@
 
 配置（端口、监听范围、安全入口、密码、开机自启）与启动/停止服务均在 App 内完成，详见 [APP.md](APP.md)。
 
+> 想把本功能集成进完整的原生短信 App？见 [Fossify Messages 集成版](https://github.com/2742692803/Messages)（保留 Messages 全部功能，内置 WebToolkit 控制端，详见 [WEB_TOOLKIT.md](https://github.com/2742692803/Messages/blob/main/WEB_TOOLKIT.md)）。
+
 ## 快速上手（PC 版）
 
 ```bash
