@@ -16,13 +16,13 @@
 | 版本 | 运行环境 | 是否需要电脑 | 下载 |
 |------|---------|-------------|------|
 | **PC 版**（本仓库） | 电脑 + Node.js | 需要 | `git clone` 或 [下载源码](https://github.com/2742692803/sms-webtoolkit/archive/refs/heads/main.zip) |
-| **Android 安装版（APK）** | 手机（需 root） | **不需要** | 👉 [**发布页面下载**](https://github.com/2742692803/sms-webtoolkit/releases) |
+| **Android 安装版（APK）** | 手机（需 root） | **不需要** | 👉 [**下载 APK**](https://github.com/2742692803/sms-webtoolkit/releases/download/v2.0.0/sms-webtoolkit-app.apk) |
 
 ### Android 安装版（APK）
 
 不想用电脑？直接安装 APK：以 root 权限部署常驻守护进程，App 只用于启动/停止服务和修改配置，网页用系统浏览器打开 `http://127.0.0.1:8080/`，**不需要 adb、不需要连接电脑**。
 
-1. 在 [Releases 发布页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 `sms-webtoolkit-app.apk`（或本地执行 `./build-app.sh` 构建）
+1. 在 [Releases 发布页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 [`sms-webtoolkit-app.apk`](https://github.com/2742692803/sms-webtoolkit/releases/download/v2.0.0/sms-webtoolkit-app.apk)（或本地执行 `./build-app.sh` 构建）
 2. 安装并打开 App，首次点「启动/重启」时允许 root 授权（Magisk / KernelSU / APatch）
 3. 点「🌐 浏览器打开」或直接访问 `http://<手机IP>:8080`，默认密码 `123456`
 
