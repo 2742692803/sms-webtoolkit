@@ -201,6 +201,15 @@ public class MainActivity extends Activity {
     }
 
     /** 弹窗同步深色主题（framework 无 DayNight 主题，需手动着色） */
+    private void styleCheckBox(CheckBox box) {
+        boolean dark = (getResources().getConfiguration().uiMode &
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        box.setTextColor(textColor);
+        box.setButtonTintList(android.content.res.ColorStateList.valueOf(
+                dark ? 0xFFFFFFFF : 0xFF6B7280));
+    }
+
     private void applyButtonStyle(Button b) {
         android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
         gd.setColor(btnBgColor);
@@ -413,6 +422,7 @@ public class MainActivity extends Activity {
         CheckBox cBind = new CheckBox(this);
         cBind.setText("监听所有网卡（关闭则仅本机 127.0.0.1）");
         cBind.setChecked(bindAll);
+        styleCheckBox(cBind);
 
         TextView tPwd = label("新访问密码（留空 = 不修改，至少 6 位）");
         EditText ePwd = input("");
@@ -422,6 +432,7 @@ public class MainActivity extends Activity {
         CheckBox cAuto = new CheckBox(this);
         cAuto.setText("开机自启（需 root）");
         cAuto.setChecked(prefs.getBoolean("autostart", false));
+        styleCheckBox(cAuto);
 
         form.addView(tPort); form.addView(ePort);
         form.addView(cBind);
