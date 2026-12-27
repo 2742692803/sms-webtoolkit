@@ -58,6 +58,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private boolean rootOk = false;
     private int bgColor, cardColor, textColor, mutedColor, okColor, warnColor, codeColor;
+    private int btnBgColor, btnTextColor;
     private Boolean lastDark = null;
 
     private int port = 8080;
@@ -83,10 +84,12 @@ public class MainActivity extends Activity {
             bgColor = 0xFF111318;
             textColor = 0xFFFFFFFF; mutedColor = 0xFFE5E7EB;
             okColor = 0xFF4ADE80; warnColor = 0xFFFBBF24; codeColor = 0xFF93C5FD;
+            btnBgColor = 0xFF262B36; btnTextColor = 0xFFFFFFFF;
         } else {
             bgColor = 0xFFF5F6FA;
             textColor = 0xFF24292F; mutedColor = 0xFF6B7280;
             okColor = 0xFF15803D; warnColor = 0xFFB45309; codeColor = 0xFF3730A3;
+            btnBgColor = 0xFFE5E7EB; btnTextColor = 0xFF24292F;
         }
         // 与 Messages 集成版一致：卡片与页面同色，避免深色下出现突兀矩形色块
         cardColor = bgColor;
@@ -185,6 +188,8 @@ public class MainActivity extends Activity {
         b.setText(text);
         b.setTextSize(13);
         b.setPadding(dp(10), dp(6), dp(10), dp(6));
+        b.setBackgroundColor(btnBgColor);
+        b.setTextColor(btnTextColor);
         b.setOnClickListener(listener);
         return b;
     }
@@ -202,23 +207,29 @@ public class MainActivity extends Activity {
         dialog.getWindow().setBackgroundDrawable(
                 new android.graphics.drawable.ColorDrawable(cardColor));
         dialog.setOnShowListener(d -> {
-            View decor = dialog.getWindow().getDecorView();
-            if (decor instanceof ViewGroup) colorTextInDialog((ViewGroup) decor);
             int[] ids = { android.R.id.button1, android.R.id.button2, android.R.id.button3 };
+            View decor = dialog.getWindow().getDecorView();
+            if (decor instanceof ViewGroup) colorTextInDialog((ViewGroup) decor, ids);
             for (int id : ids) {
                 Button b = dialog.getButton(id);
-                if (b != null) b.setTextColor(codeColor);
+                if (b != null) {
+                    b.setBackgroundColor(btnBgColor);
+                    b.setTextColor(btnTextColor);
+                }
             }
         });
     }
 
-    private void colorTextInDialog(ViewGroup group) {
+    private void colorTextInDialog(ViewGroup group, int[] skipIds) {
         for (int i = 0; i < group.getChildCount(); i++) {
             View v = group.getChildAt(i);
-            if (v instanceof TextView && !(v instanceof Button)) {
+            boolean skip = false;
+            for (int id : skipIds) if (v.getId() == id) { skip = true; break; }
+            if (v instanceof TextView && !skip) {
+                // 包含 CheckBox / EditText 等 TextView 子类，统一使用主题文字色
                 ((TextView) v).setTextColor(textColor);
             } else if (v instanceof ViewGroup) {
-                colorTextInDialog((ViewGroup) v);
+                colorTextInDialog((ViewGroup) v, skipIds);
             }
         }
     }
