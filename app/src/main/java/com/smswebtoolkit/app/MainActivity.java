@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
         lastDark = dark;
         if (dark) {
             bgColor = 0xFF111318;
-            textColor = 0xFFE5E7EB; mutedColor = 0xFF9CA3AF;
+            textColor = 0xFFFFFFFF; mutedColor = 0xFFE5E7EB;
             okColor = 0xFF4ADE80; warnColor = 0xFFFBBF24; codeColor = 0xFF93C5FD;
         } else {
             bgColor = 0xFFF5F6FA;
@@ -202,12 +202,25 @@ public class MainActivity extends Activity {
         dialog.getWindow().setBackgroundDrawable(
                 new android.graphics.drawable.ColorDrawable(cardColor));
         dialog.setOnShowListener(d -> {
+            View decor = dialog.getWindow().getDecorView();
+            if (decor instanceof ViewGroup) colorTextInDialog((ViewGroup) decor);
             int[] ids = { android.R.id.button1, android.R.id.button2, android.R.id.button3 };
             for (int id : ids) {
                 Button b = dialog.getButton(id);
                 if (b != null) b.setTextColor(codeColor);
             }
         });
+    }
+
+    private void colorTextInDialog(ViewGroup group) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View v = group.getChildAt(i);
+            if (v instanceof TextView && !(v instanceof Button)) {
+                ((TextView) v).setTextColor(textColor);
+            } else if (v instanceof ViewGroup) {
+                colorTextInDialog((ViewGroup) v);
+            }
+        }
     }
 
     private int dp(int v) {
