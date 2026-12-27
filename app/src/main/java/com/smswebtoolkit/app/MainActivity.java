@@ -106,13 +106,13 @@ public class MainActivity extends Activity {
     /* ==================== 界面 ==================== */
 
     private void buildUi() {
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(bgColor));
         ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(bgColor);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(bgColor);
-        root.setPadding(dp(16), dp(18), dp(16), dp(24));
+        content.setBackgroundColor(bgColor);
+        content.setPadding(dp(16), dp(18), dp(16), dp(24));
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -192,6 +192,20 @@ public class MainActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         p.rightMargin = dp(6);
         return p;
+    }
+
+    /** 弹窗同步深色主题（framework 无 DayNight 主题，需手动着色） */
+    private void styleDialog(AlertDialog dialog) {
+        if (dialog.getWindow() == null) return;
+        dialog.getWindow().setBackgroundDrawable(
+                new android.graphics.drawable.ColorDrawable(cardColor));
+        dialog.setOnShowListener(d -> {
+            int[] ids = { android.R.id.button1, android.R.id.button2, android.R.id.button3 };
+            for (int id : ids) {
+                Button b = dialog.getButton(id);
+                if (b != null) b.setTextColor(codeColor);
+            }
+        });
     }
 
     private int dp(int v) {
@@ -381,7 +395,7 @@ public class MainActivity extends Activity {
         form.addView(cAuto);
         sv.addView(form);
 
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("⚙ 服务配置")
                 .setView(sv)
                 .setPositiveButton("保存", (d, w) -> saveConfig(
@@ -390,7 +404,9 @@ public class MainActivity extends Activity {
                         ePwd.getText().toString(),
                         cAuto.isChecked()))
                 .setNegativeButton("取消", null)
-                .show();
+                .create();
+        styleDialog(dialog);
+        dialog.show();
     }
 
     private TextView label(String text) {
@@ -528,6 +544,7 @@ public class MainActivity extends Activity {
 
         TextView status = new TextView(this);
         status.setTextSize(13);
+        status.setTextColor(textColor);
         status.setText(cur.isEmpty()
                 ? "状态：未启用\n当前任何路径均可访问；开启后未登录访问一律 404。"
                 : "状态：已启用（仅未登录时需要）\n入口：/" + cur + "\n完整地址：" + full +
@@ -558,6 +575,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("完成", null)
                 .create();
         dialog.setCanceledOnTouchOutside(true);
+        styleDialog(dialog);
         dialog.show();
     }
 
@@ -655,11 +673,13 @@ public class MainActivity extends Activity {
                 tv.setTextColor(textColor);
                 tv.setPadding(dp(12), dp(12), dp(12), dp(12));
                 sv.addView(tv);
-                new AlertDialog.Builder(this)
+                AlertDialog dialog = new AlertDialog.Builder(this)
                         .setTitle("守护进程日志")
                         .setView(sv)
                         .setPositiveButton("关闭", null)
-                        .show();
+                        .create();
+                styleDialog(dialog);
+                dialog.show();
             });
         });
     }
