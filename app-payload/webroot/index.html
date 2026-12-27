@@ -10,6 +10,25 @@
     --text: #24292f; --muted: #6b7280; --accent: #2563eb;
     --accent-soft: #eff6ff; --warn: #b45309;
     --danger: #b91c1c; --ok: #15803d;
+    --on-accent: #fff; --surface: #fafafc; --surface-2: #f8f9fc;
+    --row-hover: #fafbff; --row-border: #eef0f5;
+    --btn-sec: #e5e7eb; --code-bg: #eef2ff; --code-text: #3730a3;
+    --ok-bg: #d1fae5; --warn-bg: #fef3c7; --danger-bg: #fee2e2;
+    --accent-bg: #dbeafe; --accent-border: #bfdbfe;
+  }
+  /* 跟随系统深色模式 */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111318; --card: #1b1e26; --border: #2d323e;
+      --text: #e5e7eb; --muted: #9ca3af; --accent: #60a5fa;
+      --accent-soft: #17243a; --warn: #fbbf24;
+      --danger: #f87171; --ok: #4ade80;
+      --on-accent: #0b1220; --surface: #222631; --surface-2: #1f232c;
+      --row-hover: #252a36; --row-border: #2a2f3b;
+      --btn-sec: #2a2f3b; --code-bg: #1e293b; --code-text: #93c5fd;
+      --ok-bg: #143423; --warn-bg: #3b2d10; --danger-bg: #3b1a1a;
+      --accent-bg: #1e3a5f; --accent-border: #2b4f7a;
+    }
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -28,9 +47,9 @@
   }
   input:focus, select:focus { border-color: var(--accent); }
   button { padding: 8px 16px; border: none; border-radius: 8px; font-size: 14px;
-           cursor: pointer; background: var(--accent); color: #fff; }
-  button.secondary { background: #e5e7eb; color: var(--text); }
-  button.dangerBtn { background: #fee2e2; color: var(--danger); }
+           cursor: pointer; background: var(--accent); color: var(--on-accent); }
+  button.secondary { background: var(--btn-sec); color: var(--text); }
+  button.dangerBtn { background: var(--danger-bg); color: var(--danger); }
   button:disabled { opacity: .5; cursor: not-allowed; }
   .field { margin-bottom: 16px; }
   .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
@@ -64,7 +83,7 @@
   .headActions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
   .headActions button { flex-shrink: 0; }
   .devChip { display: inline-flex; align-items: center; gap: 8px;
-             background: var(--accent-soft); border: 1px solid #c7d2fe;
+             background: var(--accent-soft); border: 1px solid var(--accent-border);
              border-radius: 999px; padding: 5px 12px; font-size: 13px;
              color: var(--accent); max-width: 240px; }
   .devChip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -81,12 +100,12 @@
   .tableWrap { background: var(--card); border: 1px solid var(--border);
                border-radius: 12px; overflow: auto; max-height: 70vh; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  thead th { position: sticky; top: 0; background: #fafafc; text-align: left;
+  thead th { position: sticky; top: 0; background: var(--surface); text-align: left;
              padding: 10px 14px; border-bottom: 1px solid var(--border);
              color: var(--muted); font-weight: 600; white-space: nowrap; z-index: 1; }
-  tbody td { padding: 10px 14px; border-bottom: 1px solid #eef0f5; vertical-align: top; }
+  tbody td { padding: 10px 14px; border-bottom: 1px solid var(--row-border); vertical-align: top; }
   tbody tr:last-child td { border-bottom: none; }
-  tbody tr:hover { background: #fafbff; }
+  tbody tr:hover { background: var(--row-hover); }
   td.id { color: var(--muted); font-size: 12px; white-space: nowrap; }
   td.addr { min-width: 130px; max-width: 180px; word-break: break-all; font-weight: 500; }
   .addrNum { display: block; }
@@ -98,9 +117,9 @@
   .badge { display: inline-block; font-size: 11px; border-radius: 4px; padding: 1px 6px;
            margin-left: 6px; vertical-align: middle;
            white-space: nowrap; word-break: keep-all; }
-  .badge.unread { background: #fef3c7; color: var(--warn); }
-  .badge.count { background: #e5e7eb; color: var(--muted); }
-  .badge.unreadCount { background: #fee2e2; color: var(--danger); font-weight: 600; }
+  .badge.unread { background: var(--warn-bg); color: var(--warn); }
+  .badge.count { background: var(--btn-sec); color: var(--muted); }
+  .badge.unreadCount { background: var(--danger-bg); color: var(--danger); font-weight: 600; }
   td.addr .badge { background: var(--accent-soft); color: var(--accent); }
   .empty { padding: 48px; text-align: center; color: var(--muted); }
 
@@ -110,7 +129,7 @@
   .sendBox h2 { font-size: 14px; margin-bottom: 12px; display: flex;
                 align-items: center; gap: 8px; }
   .sendBox h2 .rootTag { font-size: 10px; padding: 2px 7px; border-radius: 4px;
-                         background: #fef3c7; color: #b45309; font-weight: 500; }
+                         background: var(--warn-bg); color: var(--warn); font-weight: 500; }
   .sendRow { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
   .sendRow .f-number { flex: 1; min-width: 160px; }
   .sendRow .f-text { flex: 2; min-width: 200px; }
@@ -128,7 +147,7 @@
   .sendMsg.ok { color: var(--ok); }
   .sendWarn { font-size: 11px; color: var(--muted); margin-top: 8px; }
 
-  #error { display: none; background: #fef2f2; color: var(--danger); border: 1px solid #fecaca;
+  #error { display: none; background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger);
            border-radius: 8px; padding: 10px 14px; margin: 0 0 12px; font-size: 13px;
            line-height: 1.5; white-space: pre-wrap; word-break: break-word;
            overflow-wrap: break-word; height: auto; max-height: none; overflow: visible;
@@ -137,9 +156,9 @@
   .foot { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
 
   /* 安全入口弹窗 */
-  .entryStatus { background: #fafafc; border: 1px solid var(--border); border-radius: 10px;
+  .entryStatus { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
                  padding: 12px 14px; font-size: 13px; line-height: 1.7; margin-bottom: 16px; }
-  .entryStatus code { background: #eef2ff; color: #3730a3; padding: 2px 6px;
+  .entryStatus code { background: var(--code-bg); color: var(--code-text); padding: 2px 6px;
                       border-radius: 4px; word-break: break-all; }
   .entryActions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
   .entryActions button { flex: 1; min-width: 100px; }
@@ -148,7 +167,7 @@
   .tokenItem { border: 1px solid var(--border); border-radius: 8px; padding: 10px;
                margin-bottom: 10px; }
   .tokenItem > code { display: block; font-size: 12px; word-break: break-all; color: var(--text); }
-  .tokenCmd { margin-top: 6px; background: #eef2ff; color: #3730a3; padding: 6px 8px;
+  .tokenCmd { margin-top: 6px; background: var(--code-bg); color: var(--code-text); padding: 6px 8px;
               border-radius: 6px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
               word-break: break-all; white-space: pre-wrap; }
   .tokenBtns { display: flex; gap: 8px; margin-top: 8px; }
@@ -178,7 +197,7 @@
   .detailClose:hover { color: var(--text); }
 
   .detailBody { padding: 16px 0; overflow-y: auto; flex: 1; min-height: 120px;
-                background: #f8f9fc; margin: 0 -26px; padding-left: 20px; padding-right: 20px; }
+                background: var(--surface-2); margin: 0 -26px; padding-left: 20px; padding-right: 20px; }
   .convList { display: flex; flex-direction: column; gap: 12px; }
   .convRow { display: flex; }
   .convRow.in  { justify-content: flex-start; }
@@ -186,9 +205,9 @@
   .bubble { max-width: 82%; padding: 10px 13px; border-radius: 14px; font-size: 14px;
             line-height: 1.55; white-space: pre-wrap; word-break: break-word;
             cursor: pointer; box-shadow: 0 1px 2px rgba(15,23,42,.05); }
-  .convRow.in .bubble  { background: #fff; border: 1px solid var(--border);
+  .convRow.in .bubble  { background: var(--card); border: 1px solid var(--border);
                          border-bottom-left-radius: 4px; }
-  .convRow.out .bubble { background: #dbeafe; border: 1px solid #bfdbfe;
+  .convRow.out .bubble { background: var(--accent-bg); border: 1px solid var(--accent-border); color: var(--text);
                          border-bottom-right-radius: 4px; }
   .bubble:hover { filter: brightness(.98); }
   .bubbleMeta { display: none; margin-top: 8px; padding-top: 8px;
@@ -861,7 +880,7 @@ async function refreshEntryStatus() {
     if (data.enabled) {
       const full = location.origin + data.entry + '/';
       $('entryStatus').innerHTML =
-        '状态：<b style="color:#15803d">已启用</b><br>' +
+        '状态：<b style="color:var(--ok)">已启用</b><br>' +
         '安全入口：<code>' + escapeHtml(data.entry) + '</code><br>' +
         '完整地址：<code>' + escapeHtml(full) + '</code><br>' +
         '<span style="color:var(--muted)">未登录时不带此路径访问一律 404；登录成功后自动回到根域名，之后无需入口前缀。</span>';
