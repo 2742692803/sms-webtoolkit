@@ -218,23 +218,13 @@ public class MainActivity extends Activity {
         dialog.getWindow().setBackgroundDrawable(
                 new android.graphics.drawable.ColorDrawable(cardColor));
         dialog.setOnShowListener(d -> {
-            // AlertDialog 按钮需用 BUTTON_POSITIVE/NEGATIVE/NEUTRAL 常量取，
-            // android.R.id.button1 等与内部 id 不一致会返回 null
-            int[] which = {
-                AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL
-            };
-            java.util.List<Integer> skipIds = new java.util.ArrayList<>();
-            for (int w : which) {
-                Button b = dialog.getButton(w);
-                if (b != null) {
-                    skipIds.add(b.getId());
-                    applyButtonStyle(b);
-                }
-            }
-            int[] ids = new int[skipIds.size()];
-            for (int i = 0; i < ids.length; i++) ids[i] = skipIds.get(i);
+            int[] ids = { android.R.id.button1, android.R.id.button2, android.R.id.button3 };
             View decor = dialog.getWindow().getDecorView();
             if (decor instanceof ViewGroup) colorTextInDialog((ViewGroup) decor, ids);
+            for (int id : ids) {
+                Button b = dialog.getButton(id);
+                if (b != null) applyButtonStyle(b);
+            }
         });
     }
 
