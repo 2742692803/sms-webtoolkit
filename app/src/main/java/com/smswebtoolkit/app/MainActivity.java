@@ -80,14 +80,16 @@ public class MainActivity extends Activity {
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
         lastDark = dark;
         if (dark) {
-            bgColor = 0xFF111318; cardColor = 0xFF1B1E26;
+            bgColor = 0xFF111318;
             textColor = 0xFFE5E7EB; mutedColor = 0xFF9CA3AF;
             okColor = 0xFF4ADE80; warnColor = 0xFFFBBF24; codeColor = 0xFF93C5FD;
         } else {
-            bgColor = 0xFFF5F6FA; cardColor = 0xFFFFFFFF;
+            bgColor = 0xFFF5F6FA;
             textColor = 0xFF24292F; mutedColor = 0xFF6B7280;
             okColor = 0xFF15803D; warnColor = 0xFFB45309; codeColor = 0xFF3730A3;
         }
+        // 与 Messages 集成版一致：卡片与页面同色，避免深色下出现突兀矩形色块
+        cardColor = bgColor;
     }
 
     @Override
