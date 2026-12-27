@@ -57,6 +57,8 @@ public class MainActivity extends Activity {
     private TextView infoView;
     private SharedPreferences prefs;
     private boolean rootOk = false;
+    private int bgColor, cardColor, textColor, mutedColor, okColor, warnColor, codeColor;
+    private Boolean lastDark = null;
 
     private int port = 8080;
     private boolean bindAll = true;
@@ -65,16 +67,40 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("settings", Context.MODE_PRIVATE);
+        initThemeColors();
         port = loadPort();
         bindAll = prefs.getBoolean("bind_all", true);
         buildUi();
         startInit();
     }
 
+    private void initThemeColors() {
+        boolean dark = (getResources().getConfiguration().uiMode &
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        lastDark = dark;
+        if (dark) {
+            bgColor = 0xFF111318; cardColor = 0xFF1B1E26;
+            textColor = 0xFFE5E7EB; mutedColor = 0xFF9CA3AF;
+            okColor = 0xFF4ADE80; warnColor = 0xFFFBBF24; codeColor = 0xFF93C5FD;
+        } else {
+            bgColor = 0xFFF5F6FA; cardColor = 0xFFFFFFFF;
+            textColor = 0xFF24292F; mutedColor = 0xFF6B7280;
+            okColor = 0xFF15803D; warnColor = 0xFFB45309; codeColor = 0xFF3730A3;
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
-        refreshStatus();
+        boolean dark = (getResources().getConfiguration().uiMode &
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        if (lastDark != null && lastDark != dark) {
+            initThemeColors();
+            buildUi();
+        }
+        if (statusView != null) refreshStatus();
     }
 
     /* ==================== 界面 ==================== */
@@ -85,30 +111,30 @@ public class MainActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFFF5F6FA);
+        root.setBackgroundColor(bgColor);
         root.setPadding(dp(16), dp(18), dp(16), dp(24));
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackgroundColor(0xFFFFFFFF);
+        card.setBackgroundColor(cardColor);
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
 
         TextView title = new TextView(this);
         title.setText("📱 短信网页工具箱");
         title.setTextSize(18);
-        title.setTextColor(0xFF24292F);
+        title.setTextColor(textColor);
         card.addView(title);
 
         statusView = new TextView(this);
         statusView.setText("正在检查 root…");
         statusView.setTextSize(13);
-        statusView.setTextColor(0xFF6B7280);
+        statusView.setTextColor(mutedColor);
         statusView.setPadding(0, dp(10), 0, 0);
         card.addView(statusView);
 
         infoView = new TextView(this);
         infoView.setTextSize(12);
-        infoView.setTextColor(0xFF6B7280);
+        infoView.setTextColor(mutedColor);
         infoView.setPadding(0, dp(8), 0, 0);
         infoView.setLineSpacing(dp(3), 1f);
         card.addView(infoView);
@@ -126,6 +152,7 @@ public class MainActivity extends Activity {
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.setGravity(Gravity.CENTER_VERTICAL);
         row2.setPadding(0, dp(8), 0, 0);
+        row2.addView(makeBtn("🔒 安全入口", v -> showEntryDialog()), btnParam());
         row2.addView(makeBtn("🌐 浏览器打开", v -> openInBrowser()), btnParam());
         row2.addView(makeBtn("日志", v -> showLog()), btnParam());
         card.addView(row2);
@@ -135,7 +162,7 @@ public class MainActivity extends Activity {
 
         TextView hint = new TextView(this);
         hint.setTextSize(12);
-        hint.setTextColor(0xFF6B7280);
+        hint.setTextColor(mutedColor);
         hint.setPadding(dp(2), dp(16), dp(2), 0);
         hint.setLineSpacing(dp(3), 1f);
         hint.setText("使用说明：\n" +
@@ -206,7 +233,7 @@ public class MainActivity extends Activity {
                 statusView.setText(rootOk
                         ? (running ? "✅ root 已授权 · 服务运行中" : "✅ root 已授权 · 服务未启动")
                         : "⚠️ 未获得 root 权限 · 可先点「⚙ 配置」");
-                statusView.setTextColor(rootOk ? 0xFF15803D : 0xFFB45309);
+                statusView.setTextColor(rootOk ? okColor : warnColor);
                 infoView.setText("访问地址：" + (running ? webUrl() : "（服务未运行）") +
                         "\n监听范围：" + (bindAll ? "所有网卡 0.0.0.0:" + port : "仅本机 127.0.0.1:" + port) +
                         "\n安全入口：" + (TextUtils.isEmpty(prefs.getString("entry", ""))
@@ -339,13 +366,6 @@ public class MainActivity extends Activity {
         cBind.setText("监听所有网卡（关闭则仅本机 127.0.0.1）");
         cBind.setChecked(bindAll);
 
-        TextView tEntry = label("安全入口（留空 = 关闭；仅未登录时需要）");
-        LinearLayout entryRow = new LinearLayout(this);
-        entryRow.setOrientation(LinearLayout.HORIZONTAL);
-        EditText eEntry = input(prefs.getString("entry", ""));
-        entryRow.addView(eEntry, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button bRand = makeBtn("随机", v -> eEntry.setText(randomEntry()));
-
         TextView tPwd = label("新访问密码（留空 = 不修改，至少 6 位）");
         EditText ePwd = input("");
         ePwd.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
@@ -357,7 +377,6 @@ public class MainActivity extends Activity {
 
         form.addView(tPort); form.addView(ePort);
         form.addView(cBind);
-        form.addView(tEntry); entryRow.addView(bRand); form.addView(entryRow);
         form.addView(tPwd); form.addView(ePwd);
         form.addView(cAuto);
         sv.addView(form);
@@ -368,7 +387,6 @@ public class MainActivity extends Activity {
                 .setPositiveButton("保存", (d, w) -> saveConfig(
                         ePort.getText().toString().trim(),
                         cBind.isChecked(),
-                        eEntry.getText().toString().trim().replaceAll("^/+|/+$", ""),
                         ePwd.getText().toString(),
                         cAuto.isChecked()))
                 .setNegativeButton("取消", null)
@@ -379,7 +397,7 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(text);
         t.setTextSize(12);
-        t.setTextColor(0xFF6B7280);
+        t.setTextColor(mutedColor);
         t.setPadding(0, dp(10), 0, dp(4));
         return t;
     }
@@ -393,8 +411,7 @@ public class MainActivity extends Activity {
     }
 
     private void saveConfig(final String portStr, final boolean bindAllVal,
-                            final String entryVal, final String newPwd,
-                            final boolean autostart) {
+                            final String newPwd, final boolean autostart) {
         int newPort;
         try {
             newPort = Integer.parseInt(portStr);
@@ -407,17 +424,11 @@ public class MainActivity extends Activity {
             toast("新密码至少 6 位");
             return;
         }
-        if (!entryVal.isEmpty() && !entryVal.matches("[A-Za-z0-9_-]{3,64}")) {
-            toast("安全入口需为 3–64 位字母/数字/下划线/连字符");
-            return;
-        }
-
         port = newPort;
         bindAll = bindAllVal;
         prefs.edit()
                 .putString("port", String.valueOf(port))
                 .putBoolean("bind_all", bindAllVal)
-                .putString("entry", entryVal)
                 .putBoolean("autostart", autostart)
                 .apply();
         refreshStatus();
@@ -432,9 +443,7 @@ public class MainActivity extends Activity {
             cmd.append("mkdir -p ").append(DATA_DIR).append(" && ")
                .append("printf '%s' ").append(shellQuote("PORT=" + port + "\nBIND_ALL=" + (bindAllVal ? 1 : 0) + "\n"))
                .append(" > ").append(CONFIG_FILE).append(" && ")
-               .append("printf '%s' ").append(shellQuote(entryVal))
-               .append(" > ").append(ENTRY_FILE).append(" && ")
-               .append("chmod 600 ").append(CONFIG_FILE).append(" ").append(ENTRY_FILE);
+               .append("chmod 600 ").append(CONFIG_FILE);
 
             if (!newPwd.isEmpty()) {
                 String salt = readAuthSalt();
@@ -504,6 +513,110 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    /* ==================== 安全入口管理 ==================== */
+
+    private void showEntryDialog() {
+        final String cur = prefs.getString("entry", "").trim().replaceAll("^/+|/+$", "");
+        final String ip = getLanIp();
+        final String host = (ip.isEmpty() ? "127.0.0.1" : ip) + ":" + port;
+        final String full = "http://" + host + "/" + (cur.isEmpty() ? "" : cur + "/");
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(16), dp(8), dp(16), dp(8));
+
+        TextView status = new TextView(this);
+        status.setTextSize(13);
+        status.setText(cur.isEmpty()
+                ? "状态：未启用\n当前任何路径均可访问；开启后未登录访问一律 404。"
+                : "状态：已启用（仅未登录时需要）\n入口：/" + cur + "\n完整地址：" + full +
+                  "\n登录成功后自动跳回根域名，之后无需入口前缀。");
+        status.setPadding(0, dp(4), 0, dp(10));
+        form.addView(status);
+
+        form.addView(label("自定义入口（3-64 位字母/数字/下划线/连字符）"));
+        final EditText eEntry = input(cur);
+        LinearLayout customRow = new LinearLayout(this);
+        customRow.setOrientation(LinearLayout.HORIZONTAL);
+        customRow.addView(eEntry, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        customRow.addView(makeBtn("设置", v -> applyEntry(
+                eEntry.getText().toString().trim().replaceAll("^/+|/+$", ""))));
+        form.addView(customRow);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, dp(10), 0, 0);
+        actions.addView(makeBtn("随机", v -> applyEntry(randomEntry())), btnParam());
+        actions.addView(makeBtn("关闭", v -> applyEntry("")), btnParam());
+        form.addView(actions);
+
+        sv.addView(form);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("🔒 安全入口")
+                .setView(sv)
+                .setPositiveButton("完成", null)
+                .create();
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.show();
+    }
+
+    private void applyEntry(final String entryVal) {
+        if (!entryVal.isEmpty() && !entryVal.matches("[A-Za-z0-9_-]{3,64}")) {
+            toast("安全入口需为 3–64 位字母/数字/下划线/连字符");
+            return;
+        }
+        prefs.edit().putString("entry", entryVal).apply();
+        refreshStatus();
+        if (!rootOk) {
+            toast("已保存到本机，获得 root 并启动服务后生效");
+            return;
+        }
+        new Thread(() -> {
+            String cmd = "mkdir -p " + DATA_DIR + " && " +
+                    "printf '%s' " + shellQuote(entryVal) + " > " + ENTRY_FILE + " && " +
+                    "chmod 600 " + ENTRY_FILE + " && " +
+                    "sh " + STOP_SH + " >/dev/null 2>&1; sh " + START_SH;
+            RootResult r = execRoot(cmd);
+            if (r.code != 0 && !r.out.contains("已启动")) {
+                setStatus("❌ 安全入口更新失败: " + firstLine(r.out));
+                return;
+            }
+            if (!waitForPort(8000)) {
+                setStatus("❌ 服务未监听 " + port + " 端口");
+                return;
+            }
+            refreshStatus();
+            toast(entryVal.isEmpty() ? "✅ 安全入口已关闭" : "✅ 安全入口已设为 /" + entryVal);
+        }, "sms-entry").start();
+    }
+
+    private String getLanIp() {
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> nis =
+                    java.net.NetworkInterface.getNetworkInterfaces();
+            while (nis.hasMoreElements()) {
+                java.net.NetworkInterface ni = nis.nextElement();
+                if (ni.isLoopback() || !ni.isUp()) continue;
+                String name = ni.getName().toLowerCase();
+                if (name.startsWith("docker") || name.startsWith("br-") || name.startsWith("veth") ||
+                    name.startsWith("virbr") || name.startsWith("tun") || name.startsWith("tap") ||
+                    name.startsWith("tailscale") || name.startsWith("wg") || name.startsWith("zt") ||
+                    name.startsWith("ppp")) continue;
+                java.util.Enumeration<java.net.InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    java.net.InetAddress a = addrs.nextElement();
+                    if (a instanceof java.net.Inet4Address && !a.isLoopbackAddress() && !a.isLinkLocalAddress()) {
+                        String ip = a.getHostAddress();
+                        if (!ip.startsWith("169.254.") &&
+                            !ip.matches("^100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\..*")) return ip;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return "";
+    }
+
     /* ==================== 服务操作 ==================== */
 
     private void restartService() {
@@ -539,7 +652,7 @@ public class MainActivity extends Activity {
                 TextView tv = new TextView(this);
                 tv.setText(log);
                 tv.setTextSize(11);
-                tv.setTextColor(0xFF111827);
+                tv.setTextColor(textColor);
                 tv.setPadding(dp(12), dp(12), dp(12), dp(12));
                 sv.addView(tv);
                 new AlertDialog.Builder(this)
