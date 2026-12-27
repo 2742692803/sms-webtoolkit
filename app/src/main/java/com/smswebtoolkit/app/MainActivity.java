@@ -188,8 +188,7 @@ public class MainActivity extends Activity {
         b.setText(text);
         b.setTextSize(13);
         b.setPadding(dp(10), dp(6), dp(10), dp(6));
-        b.setBackgroundColor(btnBgColor);
-        b.setTextColor(btnTextColor);
+        applyButtonStyle(b);
         b.setOnClickListener(listener);
         return b;
     }
@@ -202,6 +201,18 @@ public class MainActivity extends Activity {
     }
 
     /** 弹窗同步深色主题（framework 无 DayNight 主题，需手动着色） */
+    private void applyButtonStyle(Button b) {
+        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+        gd.setColor(btnBgColor);
+        gd.setCornerRadius(dp(8));
+        boolean dark = (getResources().getConfiguration().uiMode &
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        if (dark) gd.setStroke(dp(1), 0xFFFFFFFF);
+        b.setBackground(gd);
+        b.setTextColor(btnTextColor);
+    }
+
     private void styleDialog(AlertDialog dialog) {
         if (dialog.getWindow() == null) return;
         dialog.getWindow().setBackgroundDrawable(
@@ -212,10 +223,7 @@ public class MainActivity extends Activity {
             if (decor instanceof ViewGroup) colorTextInDialog((ViewGroup) decor, ids);
             for (int id : ids) {
                 Button b = dialog.getButton(id);
-                if (b != null) {
-                    b.setBackgroundColor(btnBgColor);
-                    b.setTextColor(btnTextColor);
-                }
+                if (b != null) applyButtonStyle(b);
             }
         });
     }
