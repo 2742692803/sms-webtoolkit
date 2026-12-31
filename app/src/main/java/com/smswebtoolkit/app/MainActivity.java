@@ -275,7 +275,7 @@ public class MainActivity extends Activity {
                 "2. 首次启动需要 root 授权（Magisk / KernelSU / APatch），用于部署服务与读写短信。\n" +
                 "3. 服务独立于本应用常驻运行，退出本应用后仍可继续用浏览器访问。\n" +
                 "4. 无 root 时也可进入并预置配置，获得授权后点「启动」生效。\n" +
-                "5. 免 root 模式会显示前台服务通知 + 桌面小悬浮窗（需在「🛡 权限」授权悬浮窗），避免被系统冻结导致网页卡顿。");
+                "5. 免 root 模式会显示前台服务通知 + 透明悬浮窗（需在「🛡 权限」授权悬浮窗，可在「⚙ 配置」关闭），避免被系统冻结导致网页卡顿。");
         content.addView(hint, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         scroll.addView(content, new LinearLayout.LayoutParams(
@@ -489,7 +489,7 @@ public class MainActivity extends Activity {
                 }));
 
         box.addView(permRow("悬浮窗（后台常驻）",
-                "免 root 模式下显示一个小悬浮窗保持进程不被系统冻结",
+                "免 root 模式下显示透明悬浮窗保持进程不被系统冻结（可在「⚙ 配置」开关）",
                 canDrawOverlays(), v -> {
                     if (!canDrawOverlays()) {
                         try {
@@ -628,6 +628,7 @@ public class MainActivity extends Activity {
     /** 显示可点击的小悬浮窗：有可见窗口时 ColorOS 判定为 floatWindow，不会冻结进程 */
     private void showFloatingBall() {
         if (floatingView != null) return;
+        if (!prefs.getBoolean("keep_alive_overlay", true)) return;
         if (!canDrawOverlays()) {
             toast("建议在「🛡 权限」中授权悬浮窗，避免后台被系统冻结");
             return;
@@ -636,34 +637,21 @@ public class MainActivity extends Activity {
             final android.view.WindowManager wm =
                     (android.view.WindowManager) getSystemService(Context.WINDOW_SERVICE);
             if (wm == null) return;
-            TextView tv = new TextView(this);
-            tv.setText("运行中");
-            tv.setTextSize(11);
-            tv.setTextColor(0xFFFFFFFF);
-            android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
-            gd.setColor(0xFF2563EB);
-            gd.setCornerRadius(dp(14));
-            tv.setBackground(gd);
-            tv.setPadding(dp(10), dp(5), dp(10), dp(5));
-            tv.setOnClickListener(v -> {
-                try {
-                    Intent it = new Intent(MainActivity.this, MainActivity.class);
-                    it.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                    startActivity(it);
-                } catch (Exception ignored) {}
-            });
+            // 1px 全透明、不可聚焦不可触摸的悬浮窗：仅保持窗口存在，不影响用户操作
+            View v = new View(this);
+            v.setBackgroundColor(android.graphics.Color.TRANSPARENT);
             android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Math.max(1, dp(1)), Math.max(1, dp(1)),
                     Build.VERSION.SDK_INT >= 26
                             ? android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                             : android.view.WindowManager.LayoutParams.TYPE_PHONE,
                     android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                             | android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                     android.graphics.PixelFormat.TRANSLUCENT);
-            lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            lp.x = dp(4);
-            wm.addView(tv, lp);
-            floatingView = tv;
+            lp.gravity = Gravity.TOP | Gravity.START;
+            wm.addView(v, lp);
+            floatingView = v;
         } catch (Exception ignored) {}
     }
 
@@ -818,11 +806,17 @@ public class MainActivity extends Activity {
         cAuto.setChecked(prefs.getBoolean("autostart", false));
         styleCheckBox(cAuto);
 
+        CheckBox cKeep = new CheckBox(this);
+        cKeep.setText("后台保活悬浮窗（免 root，透明不阻挡点击）");
+        cKeep.setChecked(prefs.getBoolean("keep_alive_overlay", true));
+        styleCheckBox(cKeep);
+
         form.addView(tPort); form.addView(ePort);
         form.addView(cBind);
         form.addView(tPwd); form.addView(ePwd);
         form.addView(tEntry); form.addView(entryRow); form.addView(entryActions);
         form.addView(cAuto);
+        form.addView(cKeep);
         sv.addView(form);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -832,7 +826,8 @@ public class MainActivity extends Activity {
                         ePort.getText().toString().trim(),
                         cBind.isChecked(),
                         ePwd.getText().toString(),
-                        cAuto.isChecked()))
+                        cAuto.isChecked(),
+                        cKeep.isChecked()))
                 .setNegativeButton("取消", null)
                 .create();
         styleDialog(dialog);
@@ -857,7 +852,8 @@ public class MainActivity extends Activity {
     }
 
     private void saveConfig(final String portStr, final boolean bindAllVal,
-                            final String newPwd, final boolean autostart) {
+                            final String newPwd, final boolean autostart,
+                            final boolean keepOverlay) {
         int newPort;
         try {
             newPort = Integer.parseInt(portStr);
@@ -876,7 +872,13 @@ public class MainActivity extends Activity {
                 .putString("port", String.valueOf(port))
                 .putBoolean("bind_all", bindAllVal)
                 .putBoolean("autostart", autostart)
+                .putBoolean("keep_alive_overlay", keepOverlay)
                 .apply();
+        if (!keepOverlay) {
+            ui.post(this::hideFloatingBall);
+        } else if (!useRoot() && appServer != null) {
+            ui.post(this::showFloatingBall);
+        }
         refreshStatus();
 
         new Thread(() -> {
