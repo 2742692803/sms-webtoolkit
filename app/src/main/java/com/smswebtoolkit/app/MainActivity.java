@@ -5,6 +5,8 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -17,6 +19,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -56,6 +59,7 @@ public class MainActivity extends Activity {
     private static final int REQ_BATTERY_OPTIMIZATION = 1002;
     private static final int REQ_NOTIF_PERMISSION = 1003;
     private static final int REQ_OVERLAY_PERMISSION = 1004;
+    private static final int REQ_PICK_ICON = 1005;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView statusView;
@@ -66,6 +70,8 @@ public class MainActivity extends Activity {
     private AppHttpServer appServer = null;
     private AlertDialog permDialog = null;
     private View floatingView = null;
+    private ImageView iconPreviewView = null;
+    private AlertDialog appearanceDialog = null;
     private int bgColor, cardColor, textColor, mutedColor, okColor, warnColor, codeColor;
     private int btnBgColor, btnTextColor;
     private Boolean lastDark = null;
@@ -165,6 +171,16 @@ public class MainActivity extends Activity {
             refreshStatus();
             if (permDialog != null && permDialog.isShowing()) renderPermissionsDialog();
             if (noRootServerRunning() && canDrawOverlays()) showFloatingBall();
+        } else if (requestCode == REQ_PICK_ICON && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Bitmap bmp = loadIconFromUri(data.getData());
+            if (bmp == null) { toast("无法读取图片"); return; }
+            try {
+                FileOutputStream out = new FileOutputStream(new File(getFilesDir(), "custom_icon.png"));
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+                out.close();
+                updateIconPreview();
+                toast("图标已选好，点「保存并添加到桌面」生效");
+            } catch (Exception e) { toast("保存图标失败"); }
         }
     }
 
@@ -261,6 +277,15 @@ public class MainActivity extends Activity {
         row3.addView(makeBtn("🔄 运行模式（root / 免 root）", v -> showModeDialog()), btnParam());
         row3.addView(makeBtn("🛡 权限", v -> showPermissionsDialog()), btnParam());
         card.addView(row3);
+
+        LinearLayout row4 = new LinearLayout(this);
+        row4.setOrientation(LinearLayout.HORIZONTAL);
+        row4.setGravity(Gravity.CENTER_VERTICAL);
+        row4.setPadding(0, dp(8), 0, 0);
+        Button btnAppearance = makeBtn("🎨 名称与图标（桌面快捷方式）", v -> showAppearanceDialog());
+        row4.addView(btnAppearance, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(row4);
 
         content.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -612,6 +637,159 @@ public class MainActivity extends Activity {
             WebToolkitService.stop(this);
         }
         return ok;
+    }
+
+    /* ==================== 自定义名称与图标（桌面快捷方式） ==================== */
+
+    private void showAppearanceDialog() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(16), dp(8), dp(16), dp(8));
+
+        TextView tip = new TextView(this);
+        tip.setText("在桌面创建一个自定义名称和图标的应用快捷方式：名称可任意填写，图标可从相册选图片（Android 不支持直接修改系统设置里显示的应用名）。");
+        tip.setTextSize(12);
+        tip.setTextColor(mutedColor);
+        tip.setPadding(0, dp(2), 0, dp(8));
+        form.addView(tip);
+
+        form.addView(label("桌面显示名称"));
+        final EditText eName = input(prefs.getString("custom_name", "短信网页工具箱"));
+        eName.setHint("例如：短信");
+        form.addView(eName);
+
+        form.addView(label("图标"));
+        LinearLayout iconRow = new LinearLayout(this);
+        iconRow.setOrientation(LinearLayout.HORIZONTAL);
+        iconRow.setGravity(Gravity.CENTER_VERTICAL);
+        iconPreviewView = new ImageView(this);
+        iconPreviewView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        iconRow.addView(iconPreviewView, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        Button bPick = makeBtn("选择图片", v -> pickCustomIcon());
+        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pickLp.leftMargin = dp(10);
+        iconRow.addView(bPick, pickLp);
+        Button bDefault = makeBtn("默认图标", v -> resetCustomIcon());
+        iconRow.addView(bDefault, pickLp);
+        form.addView(iconRow);
+        updateIconPreview();
+
+        Button bApply = makeBtn("保存并添加到桌面", v -> {
+            applyCustomShortcut(eName.getText().toString());
+        });
+        LinearLayout.LayoutParams applyLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        applyLp.topMargin = dp(14);
+        form.addView(bApply, applyLp);
+
+        sv.addView(form);
+        if (appearanceDialog != null && appearanceDialog.isShowing()) appearanceDialog.dismiss();
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("🎨 名称与图标")
+                .setView(sv)
+                .setNegativeButton("关闭", null)
+                .create();
+        styleDialog(dialog);
+        appearanceDialog = dialog;
+        dialog.setOnDismissListener(d -> { if (appearanceDialog == d) appearanceDialog = null; });
+        dialog.show();
+    }
+
+    private void updateIconPreview() {
+        if (iconPreviewView == null) return;
+        File f = new File(getFilesDir(), "custom_icon.png");
+        if (f.exists()) {
+            Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath());
+            if (bmp != null) { iconPreviewView.setImageBitmap(bmp); return; }
+        }
+        iconPreviewView.setImageResource(R.drawable.ic_launcher);
+    }
+
+    private void pickCustomIcon() {
+        try {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.setType("image/*");
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(Intent.createChooser(i, "选择图标图片"), REQ_PICK_ICON);
+        } catch (Exception e) {
+            toast("无法打开图片选择器");
+        }
+    }
+
+    private Bitmap loadIconFromUri(Uri uri) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) return null;
+            Bitmap src = BitmapFactory.decodeStream(in);
+            if (src == null) return null;
+            int max = 256;
+            int w = src.getWidth(), h = src.getHeight();
+            if (w > max || h > max) {
+                float sc = Math.min((float) max / w, (float) max / h);
+                Bitmap scaled = Bitmap.createScaledBitmap(src,
+                        Math.max(1, Math.round(w * sc)), Math.max(1, Math.round(h * sc)), true);
+                if (scaled != src) src.recycle();
+                return scaled;
+            }
+            return src;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void resetCustomIcon() {
+        new File(getFilesDir(), "custom_icon.png").delete();
+        updateIconPreview();
+        toast("已恢复默认图标，点「保存并添加到桌面」生效");
+    }
+
+    /** 用 ShortcutManager 创建/更新自定义名称与图标的桌面固定快捷方式 */
+    private void applyCustomShortcut(String rawName) {
+        String name = rawName == null ? "" : rawName.trim();
+        if (name.isEmpty()) { toast("请输入桌面显示名称"); return; }
+        prefs.edit().putString("custom_name", name).apply();
+        if (Build.VERSION.SDK_INT < 25) { toast("系统版本过低，不支持桌面快捷方式"); return; }
+        try {
+            android.content.pm.ShortcutManager sm =
+                    (android.content.pm.ShortcutManager) getSystemService(Context.SHORTCUT_SERVICE);
+            if (sm == null) { toast("系统不支持快捷方式"); return; }
+            String id = "custom_shortcut";
+            Intent intent = new Intent(this, MainActivity.class);
+            intent.setAction(Intent.ACTION_MAIN);
+            android.content.pm.ShortcutInfo.Builder b =
+                    new android.content.pm.ShortcutInfo.Builder(this, id).setIntent(intent);
+            try {
+                b.setShortLabel(name);
+            } catch (Exception e) {
+                b.setShortLabel(name.length() > 10 ? name.substring(0, 10) : name);
+            }
+            b.setLongLabel(name);
+            File f = new File(getFilesDir(), "custom_icon.png");
+            Bitmap bmp = f.exists() ? BitmapFactory.decodeFile(f.getAbsolutePath()) : null;
+            if (bmp != null) {
+                b.setIcon(android.graphics.drawable.Icon.createWithBitmap(bmp));
+            } else {
+                b.setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_launcher));
+            }
+            android.content.pm.ShortcutInfo si = b.build();
+            boolean pinned = false;
+            for (android.content.pm.ShortcutInfo s : sm.getPinnedShortcuts()) {
+                if (id.equals(s.getId())) { pinned = true; break; }
+            }
+            if (pinned) {
+                sm.updateShortcuts(java.util.Collections.singletonList(si));
+                toast("桌面快捷方式已更新");
+            } else if (sm.isRequestPinShortcutSupported()) {
+                sm.requestPinShortcut(si, null);
+                toast("请在系统弹窗中确认添加到桌面");
+            } else {
+                toast("当前桌面不支持固定快捷方式");
+            }
+            if (appearanceDialog != null && appearanceDialog.isShowing()) appearanceDialog.dismiss();
+        } catch (Exception e) {
+            toast("设置失败：" + e.getMessage());
+        }
     }
 
     /* ==================== 后台保活悬浮窗（免 root 模式） ==================== */
