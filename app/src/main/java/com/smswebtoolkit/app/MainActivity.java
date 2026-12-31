@@ -83,7 +83,7 @@ public class MainActivity extends Activity {
     /** 首次启动自动申请 READ_SMS 与电池优化白名单；之后直接启动服务 */
     private void requestStartupPermissions() {
         if (prefs.getBoolean("init_permissions_done", false)) {
-            startInit();
+            startIfAutoStartAllowed();
             return;
         }
         prefs.edit().putBoolean("init_permissions_done", true).apply();
@@ -97,10 +97,10 @@ public class MainActivity extends Activity {
     }
 
     private void requestBatteryOptimization() {
-        if (android.os.Build.VERSION.SDK_INT < 23) { startInit(); return; }
+        if (android.os.Build.VERSION.SDK_INT < 23) { startIfAutoStartAllowed(); return; }
         android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
-            startInit();
+            startIfAutoStartAllowed();
             return;
         }
         try {
@@ -108,8 +108,20 @@ public class MainActivity extends Activity {
                     android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                     android.net.Uri.parse("package:" + getPackageName())), REQ_BATTERY_OPTIMIZATION);
         } catch (Exception e) {
-            startInit();
+            startIfAutoStartAllowed();
         }
+    }
+
+    /** 仅在已获得 root 且用户勾选「开机自启（root）」时进入应用自动启动服务 */
+    private void startIfAutoStartAllowed() {
+        if (!prefs.getBoolean("autostart", false)) return;
+        new Thread(() -> {
+            rootOk = "0".equals(execRoot("id -u").out.trim());
+            if (!rootOk) return;
+            if (isPortOpen()) { refreshStatus(); return; }
+            setStatus("⏳ 自动启动 root 服务…");
+            if (deployAndStart()) refreshStatus();
+        }, "sms-autostart").start();
     }
 
     @Override
@@ -126,7 +138,7 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_BATTERY_OPTIMIZATION) {
             refreshStatus();
-            startInit();
+            startIfAutoStartAllowed();
         }
     }
 
@@ -212,7 +224,6 @@ public class MainActivity extends Activity {
         row2.setOrientation(LinearLayout.HORIZONTAL);
         row2.setGravity(Gravity.CENTER_VERTICAL);
         row2.setPadding(0, dp(8), 0, 0);
-        row2.addView(makeBtn("🔒 安全入口", v -> showEntryDialog()), btnParam());
         row2.addView(makeBtn("🌐 浏览器打开", v -> openInBrowser()), btnParam());
         row2.addView(makeBtn("日志", v -> showLog()), btnParam());
         card.addView(row2);
@@ -524,23 +535,17 @@ public class MainActivity extends Activity {
 
     private void stopCurrentServiceSilently() {
         if (appServer != null) { appServer.stop(); appServer = null; }
+        // 清理当前 UID 下可能遗留的 nc 进程（私有 stop.sh 无法影响 root 进程）
+        File payload = new File(getFilesDir(), "payload");
+        if (payload.exists()) {
+            execApp("sh " + shellQuote(payload.getAbsolutePath() + "/bin/stop.sh") + " >/dev/null 2>&1");
+        }
         if (useRoot()) {
             runCmd("sh " + shellQuote(DATA_DIR + "/bin/stop.sh") + " >/dev/null 2>&1");
         }
     }
 
     /* ==================== 初始化 ==================== */
-
-    private void startInit() {
-        new Thread(() -> {
-            if (isPortOpen()) { refreshStatus(); return; }
-            RootResult r = execRoot("id -u");
-            rootOk = (r.code == 0 && "0".equals(r.out.trim()));
-            setStatus(rootOk ? "✅ root 已授权，正在部署服务…"
-                    : "ℹ️ 未获得 root，以普通应用权限启动测试服务…");
-            if (deployAndStart()) refreshStatus();
-        }, "sms-init").start();
-    }
 
     /** 部署内置服务并启动守护进程，返回是否成功 */
     private boolean deployAndStart() {
@@ -564,7 +569,7 @@ public class MainActivity extends Activity {
             ok = dep.code == 0 || dep.out.contains("已启动");
             if (!ok) setStatus("❌ 部署失败: " + firstLine(dep.out));
         } else {
-            if (appServer != null) appServer.stop();
+            stopCurrentServiceSilently();
             appServer = new AppHttpServer(this, port, new File(dataDir()), bindAll);
             ok = appServer.start();
             if (!ok) setStatus("❌ 无法监听 " + port + " 端口");
@@ -644,14 +649,29 @@ public class MainActivity extends Activity {
         ePwd.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
 
+        TextView tEntry = label("安全入口（仅未登录访问网页时需要；留空关闭）");
+        EditText eEntry = input(prefs.getString("entry", "").trim().replaceAll("^/+|/+$", ""));
+        LinearLayout entryRow = new LinearLayout(this);
+        entryRow.setOrientation(LinearLayout.HORIZONTAL);
+        entryRow.addView(eEntry, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        entryRow.addView(makeBtn("设置", v -> applyEntry(
+                eEntry.getText().toString().trim().replaceAll("^/+|/+$", ""))));
+
+        LinearLayout entryActions = new LinearLayout(this);
+        entryActions.setOrientation(LinearLayout.HORIZONTAL);
+        entryActions.setPadding(0, dp(6), 0, 0);
+        entryActions.addView(makeBtn("随机入口", v -> applyEntry(randomEntry())), btnParam());
+        entryActions.addView(makeBtn("关闭入口", v -> applyEntry("")), btnParam());
+
         CheckBox cAuto = new CheckBox(this);
-        cAuto.setText("开机自启（需 root）");
+        cAuto.setText("开机自启（root）");
         cAuto.setChecked(prefs.getBoolean("autostart", false));
         styleCheckBox(cAuto);
 
         form.addView(tPort); form.addView(ePort);
         form.addView(cBind);
         form.addView(tPwd); form.addView(ePwd);
+        form.addView(tEntry); form.addView(entryRow); form.addView(entryActions);
         form.addView(cAuto);
         sv.addView(form);
 
@@ -734,17 +754,18 @@ public class MainActivity extends Activity {
             } else {
                 cmd.append(" && rm -f ").append(AUTOSTART_SH);
             }
-            String payload = new File(getFilesDir(), "payload").getAbsolutePath();
-            cmd.append(" && sh ").append(shellQuote(payload + "/bin/stop.sh"))
-               .append(" >/dev/null 2>&1; sh ").append(shellQuote(payload + "/bin/start.sh"));
-
-            RootResult r = runCmd(cmd.toString());
             if (useRoot()) {
+                String payload = new File(getFilesDir(), "payload").getAbsolutePath();
+                cmd.append(" && sh ").append(shellQuote(payload + "/bin/stop.sh"))
+                   .append(" >/dev/null 2>&1; sh ").append(shellQuote(payload + "/bin/start.sh"));
+                RootResult r = runCmd(cmd.toString());
                 if (r.code != 0 && !r.out.contains("已启动")) {
                     setStatus("❌ 配置写入失败: " + firstLine(r.out));
                     return;
                 }
             } else {
+                // 免 root 模式绝不启动 nc 守护脚本，避免占用 8080 导致 AppHttpServer 绑定失败
+                runCmd(cmd.toString());
                 stopCurrentServiceSilently();
                 appServer = new AppHttpServer(MainActivity.this, port, new File(dataDir()), bindAll);
                 if (!appServer.start()) { setStatus("❌ 无法监听 " + port + " 端口"); return; }
@@ -794,54 +815,6 @@ public class MainActivity extends Activity {
     }
 
     /* ==================== 安全入口管理 ==================== */
-
-    private void showEntryDialog() {
-        final String cur = prefs.getString("entry", "").trim().replaceAll("^/+|/+$", "");
-        final String ip = getLanIp();
-        final String host = (ip.isEmpty() ? "127.0.0.1" : ip) + ":" + port;
-        final String full = "http://" + host + "/" + (cur.isEmpty() ? "" : cur + "/");
-
-        ScrollView sv = new ScrollView(this);
-        LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        form.setPadding(dp(16), dp(8), dp(16), dp(8));
-
-        TextView status = new TextView(this);
-        status.setTextSize(13);
-        status.setTextColor(textColor);
-        status.setText(cur.isEmpty()
-                ? "状态：未启用\n当前任何路径均可访问；开启后未登录访问一律 404。"
-                : "状态：已启用（仅未登录时需要）\n入口：/" + cur + "\n完整地址：" + full +
-                  "\n登录成功后自动跳回根域名，之后无需入口前缀。");
-        status.setPadding(0, dp(4), 0, dp(10));
-        form.addView(status);
-
-        form.addView(label("自定义入口（3-64 位字母/数字/下划线/连字符）"));
-        final EditText eEntry = input(cur);
-        LinearLayout customRow = new LinearLayout(this);
-        customRow.setOrientation(LinearLayout.HORIZONTAL);
-        customRow.addView(eEntry, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        customRow.addView(makeBtn("设置", v -> applyEntry(
-                eEntry.getText().toString().trim().replaceAll("^/+|/+$", ""))));
-        form.addView(customRow);
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.setPadding(0, dp(10), 0, 0);
-        actions.addView(makeBtn("随机", v -> applyEntry(randomEntry())), btnParam());
-        actions.addView(makeBtn("关闭", v -> applyEntry("")), btnParam());
-        form.addView(actions);
-
-        sv.addView(form);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("🔒 安全入口")
-                .setView(sv)
-                .setPositiveButton("完成", null)
-                .create();
-        dialog.setCanceledOnTouchOutside(true);
-        styleDialog(dialog);
-        dialog.show();
-    }
 
     private void applyEntry(final String entryVal) {
         if (!entryVal.isEmpty() && !entryVal.matches("[A-Za-z0-9_-]{3,64}")) {
@@ -925,8 +898,7 @@ public class MainActivity extends Activity {
         if (useRoot()) {
             runAsync("sh " + STOP_SH, "⏹ 服务已停止", () -> refreshStatus());
         } else {
-            if (appServer != null) appServer.stop();
-            appServer = null;
+            stopCurrentServiceSilently();
             setStatus("⏹ 服务已停止");
             refreshStatus();
         }

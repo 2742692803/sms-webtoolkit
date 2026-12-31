@@ -59,9 +59,9 @@ public class AppHttpServer {
     public boolean start() {
         try {
             String host = bindAll ? "0.0.0.0" : "127.0.0.1";
-            ServerSocket ss = new ServerSocket();
+            ServerSocket ss = new ServerSocket(port, 20, InetAddress.getByName(host));
             ss.setReuseAddress(true);
-            ss.bind(new InetSocketAddress(InetAddress.getByName(host), port), 10);
+            log("listening on " + host + ":" + port);
             serverSocket = ss;
             running = true;
             loadTokens();
@@ -106,6 +106,7 @@ public class AppHttpServer {
 
     private void handle(Socket client) {
         try (Socket sock = client) {
+            sock.setSoTimeout(10000);
             BufferedReader reader = new BufferedReader(
                     new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
             String line = reader.readLine();
@@ -149,12 +150,14 @@ public class AppHttpServer {
                 }
                 body = new String(buf, 0, off);
             }
+            log("REQ " + method + " " + path);
             Resp resp = route(new Request(method, path, query, headers, body));
             OutputStream out = sock.getOutputStream();
             out.write(resp.head.getBytes(StandardCharsets.UTF_8));
             out.write(resp.body.getBytes(StandardCharsets.UTF_8));
             out.flush();
         } catch (Exception e) {
+            log("ERR " + e);
             try {
                 OutputStream out = client.getOutputStream();
                 Resp resp = response(500, "{\"ok\":false,\"error\":\"HTTP 服务异常: " +
@@ -407,6 +410,15 @@ public class AppHttpServer {
         }
         return json("{\"ok\":true,\"count\":" + rows.size() +
                 ",\"address\":" + j(addr) + ",\"items\":[" + items + "]}");
+    }
+
+    private void log(String msg) {
+        try {
+            java.nio.file.Files.write(new File(dataDir, "server.log").toPath(),
+                    (msg + "\n").getBytes(StandardCharsets.UTF_8),
+                    java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.APPEND);
+        } catch (Exception ignored) {}
     }
 
     /* ==================== 工具 ==================== */
