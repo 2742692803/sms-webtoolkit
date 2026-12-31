@@ -124,65 +124,70 @@ public class AppHttpServer {
 
     private void handle(Socket client) {
         try (Socket sock = client) {
-            sock.setSoTimeout(4000);
             BufferedReader reader = new BufferedReader(
                     new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
-            String line = reader.readLine();
-            if (line == null) return;
-            String[] parts = line.split(" ");
-            if (parts.length < 2) return;
-            String method = parts[0].toUpperCase(Locale.US);
-            String rawPath = parts[1];
-            int qIdx = rawPath.indexOf('?');
-            String path = qIdx < 0 ? rawPath : rawPath.substring(0, qIdx);
-            Map<String, String> query = new HashMap<>();
-            if (qIdx >= 0) {
-                for (String pair : rawPath.substring(qIdx + 1).split("&")) {
-                    int eq = pair.indexOf('=');
-                    if (eq > 0) query.put(urlDecode(pair.substring(0, eq)), urlDecode(pair.substring(eq + 1)));
-                }
-            }
-            Map<String, String> headers = new HashMap<>();
-            int len = 0;
-            String h;
-            while ((h = reader.readLine()) != null) {
-                if (h.isEmpty()) break;
-                int c = h.indexOf(':');
-                if (c > 0) {
-                    String k = h.substring(0, c).trim().toLowerCase(Locale.US);
-                    String v = h.substring(c + 1).trim();
-                    headers.put(k, v);
-                    if (k.equals("content-length")) {
-                        try { len = Integer.parseInt(v); } catch (Exception ignored) {}
+            OutputStream out = sock.getOutputStream();
+            while (running) {
+                try {
+                    sock.setSoTimeout(3000);
+                } catch (Exception ignored) { break; }
+                String line = reader.readLine();
+                if (line == null) break;
+                String[] parts = line.split(" ");
+                if (parts.length < 2) break;
+                String method = parts[0].toUpperCase(Locale.US);
+                String rawPath = parts[1];
+                int qIdx = rawPath.indexOf('?');
+                String path = qIdx < 0 ? rawPath : rawPath.substring(0, qIdx);
+                Map<String, String> query = new HashMap<>();
+                if (qIdx >= 0) {
+                    for (String pair : rawPath.substring(qIdx + 1).split("&")) {
+                        int eq = pair.indexOf('=');
+                        if (eq > 0) query.put(urlDecode(pair.substring(0, eq)), urlDecode(pair.substring(eq + 1)));
                     }
                 }
-            }
-            String body = "";
-            if (len > 0) {
-                char[] buf = new char[len];
-                int off = 0;
-                while (off < len) {
-                    int n = reader.read(buf, off, len - off);
-                    if (n < 0) break;
-                    off += n;
+                Map<String, String> headers = new HashMap<>();
+                int len = 0;
+                String h;
+                while ((h = reader.readLine()) != null) {
+                    if (h.isEmpty()) break;
+                    int c = h.indexOf(':');
+                    if (c > 0) {
+                        String k = h.substring(0, c).trim().toLowerCase(Locale.US);
+                        String v = h.substring(c + 1).trim();
+                        headers.put(k, v);
+                        if (k.equals("content-length")) {
+                            try { len = Integer.parseInt(v); } catch (Exception ignored) {}
+                        }
+                    }
                 }
-                body = new String(buf, 0, off);
+                String body = "";
+                if (len > 0) {
+                    char[] buf = new char[len];
+                    int off = 0;
+                    while (off < len) {
+                        int n = reader.read(buf, off, len - off);
+                        if (n < 0) break;
+                        off += n;
+                    }
+                    body = new String(buf, 0, off);
+                }
+                long t0 = System.currentTimeMillis();
+                Resp resp = route(new Request(method, path, query, headers, body));
+                out.write(resp.head.getBytes(StandardCharsets.UTF_8));
+                out.write(resp.body.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                log("DONE " + method + " " + path + " " + (System.currentTimeMillis() - t0) +
+                        "ms len=" + resp.body.length());
+                if ("close".equalsIgnoreCase(headers.get("connection")) ||
+                        parts.length > 2 && "HTTP/1.0".equals(parts[2])) break;
             }
-            long t0 = System.currentTimeMillis();
-            log("REQ " + method + " " + path);
-            Resp resp = route(new Request(method, path, query, headers, body));
-            OutputStream out = sock.getOutputStream();
-            out.write(resp.head.getBytes(StandardCharsets.UTF_8));
-            out.write(resp.body.getBytes(StandardCharsets.UTF_8));
-            out.flush();
-            log("DONE " + method + " " + path + " " + (System.currentTimeMillis() - t0) +
-                    "ms len=" + resp.body.length());
         } catch (Exception e) {
-            log("ERR " + e);
+            String msg = String.valueOf(e.getMessage());
+            if (!msg.contains("Read timed out") && !msg.contains("Broken pipe")) log("ERR " + e);
             try {
                 OutputStream out = client.getOutputStream();
-                Resp resp = response(500, "{\"ok\":false,\"error\":\"HTTP 服务异常: " +
-                        j(String.valueOf(e.getMessage())) + "\"}");
+                Resp resp = response(500, "{\"ok\":false,\"error\":\"HTTP 服务异常: " + j(msg) + "\"}");
                 out.write(resp.head.getBytes(StandardCharsets.UTF_8));
                 out.write(resp.body.getBytes(StandardCharsets.UTF_8));
                 out.flush();
@@ -204,7 +209,7 @@ public class AppHttpServer {
                 "Content-Type: " + type + "\r\n" +
                 "Cache-Control: no-store\r\n" +
                 "Content-Length: " + bytes + "\r\n" +
-                "Connection: close\r\n" + extra + "\r\n";
+                "Connection: keep-alive\r\n" + extra + "\r\n";
         return new Resp(head, body);
     }
 

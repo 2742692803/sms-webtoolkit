@@ -87,10 +87,19 @@ public class MainActivity extends Activity {
             return;
         }
         prefs.edit().putBoolean("init_permissions_done", true).apply();
+        java.util.List<String> req = new java.util.ArrayList<>();
         if (android.os.Build.VERSION.SDK_INT >= 23 &&
                 checkSelfPermission(android.Manifest.permission.READ_SMS)
                         != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{ android.Manifest.permission.READ_SMS }, REQ_SMS_PERMISSION);
+            req.add(android.Manifest.permission.READ_SMS);
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            req.add(android.Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (!req.isEmpty()) {
+            requestPermissions(req.toArray(new String[0]), REQ_SMS_PERMISSION);
         } else {
             requestBatteryOptimization();
         }
@@ -248,7 +257,8 @@ public class MainActivity extends Activity {
                 "1. 本应用仅用于启动/停止守护进程与修改配置，网页需在系统浏览器中打开。\n" +
                 "2. 首次启动需要 root 授权（Magisk / KernelSU / APatch），用于部署服务与读写短信。\n" +
                 "3. 服务独立于本应用常驻运行，退出本应用后仍可继续用浏览器访问。\n" +
-                "4. 无 root 时也可进入并预置配置，获得授权后点「启动」生效。");
+                "4. 无 root 时也可进入并预置配置，获得授权后点「启动」生效。\n" +
+                "5. 免 root 模式通过前台服务常驻（通知栏显示「Web 服务运行中」），避免被系统冻结。");
         content.addView(hint, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         scroll.addView(content, new LinearLayout.LayoutParams(
@@ -448,14 +458,36 @@ public class MainActivity extends Activity {
                 "避免系统冻结守护进程，保证网页与 API 随时可用",
                 ignoresBatteryOptimization(), v -> requestBatteryOptimization()));
 
+        final boolean notifGranted = android.os.Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        box.addView(permRow("通知权限（POST_NOTIFICATIONS）",
+                "免 root 模式以前台服务常驻避免被系统冻结，需要展示常驻通知",
+                notifGranted, v -> {
+                    if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{ android.Manifest.permission.POST_NOTIFICATIONS }, REQ_SMS_PERMISSION);
+                    }
+                }));
+
         box.addView(permRow("Root 授权（su）",
                 "root 模式部署守护进程与静默发送短信必需；免 root 模式不需要",
                 rootOk, v -> checkRootAsync(this::renderPermissionsDialog)));
 
         // 一键申请全部
         Button btnAll = makeBtn("一键申请全部", v -> {
+            java.util.List<String> req = new java.util.ArrayList<>();
             if (!hasSmsPermission() && android.os.Build.VERSION.SDK_INT >= 23) {
-                requestPermissions(new String[]{ android.Manifest.permission.READ_SMS }, REQ_SMS_PERMISSION);
+                req.add(android.Manifest.permission.READ_SMS);
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                req.add(android.Manifest.permission.POST_NOTIFICATIONS);
+            }
+            if (!req.isEmpty()) {
+                requestPermissions(req.toArray(new String[0]), REQ_SMS_PERMISSION);
             } else {
                 if (!rootOk) execRoot("id -u");
                 requestBatteryOptimization();
@@ -533,8 +565,22 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
+    /** 免 root 启动内置 HTTP 服务，并同步启动前台服务防止进程被系统冻结 */
+    private boolean startAppServer(File dir) {
+        appServer = new AppHttpServer(this, port, dir, bindAll);
+        boolean ok = appServer.start();
+        if (ok) {
+            WebToolkitService.start(this);
+        } else {
+            appServer = null;
+            WebToolkitService.stop(this);
+        }
+        return ok;
+    }
+
     private void stopCurrentServiceSilently() {
         if (appServer != null) { appServer.stop(); appServer = null; }
+        if (!useRoot()) WebToolkitService.stop(this);
         // 清理当前 UID 下可能遗留的 nc 进程（私有 stop.sh 无法影响 root 进程）
         File payload = new File(getFilesDir(), "payload");
         if (payload.exists()) {
@@ -575,8 +621,7 @@ public class MainActivity extends Activity {
                 return false;
             }
             stopCurrentServiceSilently();
-            appServer = new AppHttpServer(this, port, d, bindAll);
-            ok = appServer.start();
+            ok = startAppServer(d);
             if (!ok) setStatus("❌ 无法监听 " + port + " 端口");
         }
         if (!ok) return false;
@@ -772,8 +817,9 @@ public class MainActivity extends Activity {
                 // 免 root 模式绝不启动 nc 守护脚本，避免占用 8080 导致 AppHttpServer 绑定失败
                 runCmd(cmd.toString());
                 stopCurrentServiceSilently();
-                appServer = new AppHttpServer(MainActivity.this, port, new File(dataDir()), bindAll);
-                if (!appServer.start()) { setStatus("❌ 无法监听 " + port + " 端口"); return; }
+                if (!startAppServer(new File(dataDir()))) {
+                    setStatus("❌ 无法监听 " + port + " 端口"); return;
+                }
             }
             if (!waitForPort(8000)) {
                 setStatus("❌ 服务未监听 " + port + " 端口");
@@ -840,8 +886,9 @@ public class MainActivity extends Activity {
             }
             if (!useRoot()) {
                 stopCurrentServiceSilently();
-                appServer = new AppHttpServer(MainActivity.this, port, new File(dataDir()), bindAll);
-                if (!appServer.start()) { setStatus("❌ 无法监听 " + port + " 端口"); return; }
+                if (!startAppServer(new File(dataDir()))) {
+                    setStatus("❌ 无法监听 " + port + " 端口"); return;
+                }
             }
             if (!waitForPort(8000)) {
                 setStatus("❌ 服务未监听 " + port + " 端口");

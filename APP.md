@@ -61,7 +61,7 @@ adb install -r sms-webtoolkit-app.apk
 |------|------|
 | ⚙ 配置 | 端口、监听范围、密码、安全入口、开机自启（root） |
 | 🔄 运行模式 | 切换 自动 / 强制 root / 强制免 root（见下） |
-| 🛡 权限 | 查看并授权 READ_SMS、忽略电池优化、root 授权，支持「一键申请全部」 |
+| 🛡 权限 | 查看并授权 READ_SMS、忽略电池优化、通知权限、root 授权，支持「一键申请全部」 |
 | 启动/重启 | 检测 root → 部署并启动守护进程（无 root 时重新请求授权） |
 | 停止 | 执行 `bin/stop.sh`，结束守护进程 |
 | 🌐 浏览器打开 | 调用系统浏览器打开 `http://127.0.0.1:<端口>/`；若配置了安全入口则自动带上 `/<入口>/`，直接打开登录页 |
@@ -85,9 +85,12 @@ adb install -r sms-webtoolkit-app.apk
 |------|------|
 | 读取短信 `READ_SMS` | 免 root 模式查询短信必需；root 模式不需要 |
 | 忽略电池优化 | 防止系统冻结守护进程，保证网页与 API 随时可用 |
+| 通知权限 `POST_NOTIFICATIONS` | 免 root 模式以前台服务常驻时显示常驻通知 |
 | Root 授权 `su` | root 模式部署守护进程与静默发送短信必需；免 root 模式不需要 |
 
 应用不再检查是否为默认短信 App，免 root 模式仅依赖 `READ_SMS`。
+
+免 root 模式启动服务时会同时启动前台服务（通知栏常驻「Web 服务运行中」），避免 App 切到后台后被系统（如 ColorOS 超级冻结）冻结导致网页长时间无响应；停止服务时前台服务同步结束。
 
 ## 运行模式（root / 免 root）
 
@@ -99,7 +102,7 @@ adb install -r sms-webtoolkit-app.apk
 | 强制 root | 部署到 `/data/adb/sms-webtoolkit`，root 守护进程 |
 | 强制免 root | 不申请 root：App 内置 HTTP 服务监听端口，用 `ContentResolver.query("content://sms")` 读取短信，数据目录为 App 私有 `filesDir/sms-webtoolkit-data` |
 
-免 root 模式无 shell 日志；状态区会显示「运行模式」「默认短信 App」「短信查询模式」。当应用被设为默认短信 App 时，由 `RoleManager.isRoleHeld(ROLE_SMS)` 准确识别。
+免 root 模式无 shell 日志；状态区会显示「运行模式」「短信查询模式」。
 
 ## 与电脑版的关系
 
