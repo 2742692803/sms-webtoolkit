@@ -9,7 +9,7 @@ export LC_ALL
 
 # MODDIR 由调用方（handler.sh）传入服务根目录；此处仅做兜底
 [ -z "$MODDIR" ] && { MODDIR=${0%/*}; MODDIR=${MODDIR%/*}; }
-DATA_DIR=/data/adb/sms-webtoolkit
+DATA_DIR=${SMS_WEBTOOLKIT_DATA_DIR:-/data/adb/sms-webtoolkit}
 CONF_FILE=$DATA_DIR/config.conf
 AUTH_FILE=$DATA_DIR/auth.conf
 
@@ -197,8 +197,65 @@ json_get() {
 }
 
 # ---------- 短信查询 ----------
+# 由 App 部署时写入 app_identity.conf：APP_PKG=<包名>、APP_UID=<应用 UID>
+APP_PKG=""
+APP_UID=""
+load_app_identity() {
+  APP_PKG=""; APP_UID=""
+  [ -f "$DATA_DIR/app_identity.conf" ] && . "$DATA_DIR/app_identity.conf" 2>/dev/null
+  case "$APP_UID" in ''|*[!0-9]*) APP_UID="" ;; esac
+}
+
+is_default_sms_app() {
+  [ -n "$APP_PKG" ] || return 1
+  _def=$(settings get secure sms_default_application 2>/dev/null | tr -d '\r\n')
+  [ "$_def" = "$APP_PKG" ] && return 0
+  _roles=$(cmd role get-role-holders android.app.role.SMS 2>/dev/null | tr -d '\r\n')
+  case "$_roles" in *"$APP_PKG"*) return 0 ;; esac
+  return 1
+}
+
+# 以普通应用 UID 身份查询（受 READ_SMS 等普通权限约束，不走 root）
+query_sms_as_app() {
+  [ -n "$APP_UID" ] || return 1
+  _cmd="content query --uri content://sms --projection _id:address:body:date:read:type"
+  [ -n "$1" ] && _cmd="$_cmd --where \"$1\""
+  _out=$(su "$APP_UID" -c "$_cmd" 2>&1)
+  _rc=$?
+  [ "$_rc" -eq 0 ] || return 1
+  case "$_out" in
+    *"Permission Denial"*|*"SecurityException"*) return 1 ;;
+  esac
+  printf '%s\n' "$_out"
+  return 0
+}
+
+set_query_mode() {
+  printf '%s\n' "$1" > "$DATA_DIR/query_mode" 2>/dev/null
+}
+
 query_sms() {
   # $1=where 子句（可为空）
+  _uid=$(id -u 2>/dev/null)
+  if [ "$_uid" != "0" ]; then
+    # 测试分支：服务以 App 自身 UID 运行时，content query 天然走普通应用权限
+    set_query_mode "app"
+    if [ -n "$1" ]; then
+      content query --uri content://sms \
+        --projection _id:address:body:date:read:type \
+        --where "$1" 2>/dev/null
+    else
+      content query --uri content://sms \
+        --projection _id:address:body:date:read:type 2>/dev/null
+    fi
+    return 0
+  fi
+  # root 运行时：若本应用已设为默认短信 App，先尝试用普通应用权限查询
+  if is_default_sms_app && query_sms_as_app "$1"; then
+    set_query_mode "app"
+    return 0
+  fi
+  set_query_mode "root"
   if [ -n "$1" ]; then
     content query --uri content://sms \
       --projection _id:address:body:date:read:type \
@@ -251,6 +308,7 @@ sms_to_json() {
       if (c=="\\") o=o "\\\\"
       else if (c=="\"") o=o "\\\""
       else if (c=="\t") o=o "\\t"
+      else if (c ~ /[[:cntrl:]]/) { }
       else o=o c
     }
     return o
@@ -296,17 +354,6 @@ sms_to_conv_json() {
   function fmtDate(ms) {
     # 日期格式化由 shell 层预处理（format_dates_in_output），这里透传
     return ms
-  }
-  function esc(s,   o,i,c,n) {
-    o=""; n=length(s)
-    for (i=1;i<=n;i++) {
-      c=substr(s,i,1)
-      if (c=="\\") o=o "\\\\"
-      else if (c=="\"") o=o "\\\""
-      else if (c=="\t") o=o "\\t"
-      else o=o c
-    }
-    return o
   }
   function parse(line,   F,L,key,val) {
     delete F

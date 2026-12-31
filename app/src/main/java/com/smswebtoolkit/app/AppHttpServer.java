@@ -1,0 +1,572 @@
+package com.smswebtoolkit.app;
+
+import android.content.Context;
+import android.net.Uri;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.InputStreamReader;
+import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/**
+ * 免 root 测试模式的内置 HTTP 服务。
+ * 使用 App 自身 ContentResolver.query("content://sms") 读取短信（普通应用权限），
+ * 不依赖 root 或命令行 content 工具。
+ */
+public class AppHttpServer {
+    private final Context context;
+    private final int port;
+    private final File dataDir;
+    private final boolean bindAll;
+    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private final ConcurrentHashMap<String, Long> sessions = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Boolean> tokens = new ConcurrentHashMap<>();
+    private final SimpleDateFormat dateFmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+    private volatile boolean running = false;
+    private ServerSocket serverSocket;
+
+    public AppHttpServer(Context context, int port, File dataDir, boolean bindAll) {
+        this.context = context;
+        this.port = port;
+        this.dataDir = dataDir;
+        this.bindAll = bindAll;
+    }
+
+    public boolean start() {
+        try {
+            String host = bindAll ? "0.0.0.0" : "127.0.0.1";
+            ServerSocket ss = new ServerSocket();
+            ss.setReuseAddress(true);
+            ss.bind(new InetSocketAddress(InetAddress.getByName(host), port), 10);
+            serverSocket = ss;
+            running = true;
+            loadTokens();
+            pool.execute(() -> {
+                while (running) {
+                    try {
+                        Socket client = ss.accept();
+                        pool.execute(() -> handle(client));
+                    } catch (Exception e) {
+                        if (!running) break;
+                    }
+                }
+            });
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public void stop() {
+        running = false;
+        try { if (serverSocket != null) serverSocket.close(); } catch (Exception ignored) {}
+        serverSocket = null;
+    }
+
+    /* ==================== HTTP ==================== */
+
+    private static class Request {
+        final String method, path, body;
+        final Map<String, String> query, headers;
+        Request(String method, String path, Map<String, String> query,
+                Map<String, String> headers, String body) {
+            this.method = method; this.path = path; this.query = query;
+            this.headers = headers; this.body = body;
+        }
+    }
+
+    private static class Resp {
+        final String head, body;
+        Resp(String head, String body) { this.head = head; this.body = body; }
+    }
+
+    private void handle(Socket client) {
+        try (Socket sock = client) {
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
+            String line = reader.readLine();
+            if (line == null) return;
+            String[] parts = line.split(" ");
+            if (parts.length < 2) return;
+            String method = parts[0].toUpperCase(Locale.US);
+            String rawPath = parts[1];
+            int qIdx = rawPath.indexOf('?');
+            String path = qIdx < 0 ? rawPath : rawPath.substring(0, qIdx);
+            Map<String, String> query = new HashMap<>();
+            if (qIdx >= 0) {
+                for (String pair : rawPath.substring(qIdx + 1).split("&")) {
+                    int eq = pair.indexOf('=');
+                    if (eq > 0) query.put(urlDecode(pair.substring(0, eq)), urlDecode(pair.substring(eq + 1)));
+                }
+            }
+            Map<String, String> headers = new HashMap<>();
+            int len = 0;
+            String h;
+            while ((h = reader.readLine()) != null) {
+                if (h.isEmpty()) break;
+                int c = h.indexOf(':');
+                if (c > 0) {
+                    String k = h.substring(0, c).trim().toLowerCase(Locale.US);
+                    String v = h.substring(c + 1).trim();
+                    headers.put(k, v);
+                    if (k.equals("content-length")) {
+                        try { len = Integer.parseInt(v); } catch (Exception ignored) {}
+                    }
+                }
+            }
+            String body = "";
+            if (len > 0) {
+                char[] buf = new char[len];
+                int off = 0;
+                while (off < len) {
+                    int n = reader.read(buf, off, len - off);
+                    if (n < 0) break;
+                    off += n;
+                }
+                body = new String(buf, 0, off);
+            }
+            Resp resp = route(new Request(method, path, query, headers, body));
+            OutputStream out = sock.getOutputStream();
+            out.write(resp.head.getBytes(StandardCharsets.UTF_8));
+            out.write(resp.body.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        } catch (Exception e) {
+            try {
+                OutputStream out = client.getOutputStream();
+                Resp resp = response(500, "{\"ok\":false,\"error\":\"HTTP 服务异常: " +
+                        j(String.valueOf(e.getMessage())) + "\"}");
+                out.write(resp.head.getBytes(StandardCharsets.UTF_8));
+                out.write(resp.body.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private static Resp response(int code, String body, String extra, String type) {
+        String reason;
+        switch (code) {
+            case 200: reason = "OK"; break;
+            case 401: reason = "Unauthorized"; break;
+            case 404: reason = "Not Found"; break;
+            case 405: reason = "Method Not Allowed"; break;
+            default: reason = "Internal Server Error";
+        }
+        int bytes = body.getBytes(StandardCharsets.UTF_8).length;
+        String head = "HTTP/1.1 " + code + " " + reason + "\r\n" +
+                "Content-Type: " + type + "\r\n" +
+                "Cache-Control: no-store\r\n" +
+                "Content-Length: " + bytes + "\r\n" +
+                "Connection: close\r\n" + extra + "\r\n";
+        return new Resp(head, body);
+    }
+
+    private static Resp response(int code, String body) {
+        return response(code, body, "", "application/json; charset=utf-8");
+    }
+
+    private static Resp json(String body) { return response(200, body); }
+
+    private Resp route(Request req) {
+        String entry = getEntry();
+        boolean hasPrefix = !entry.isEmpty() &&
+                (req.path.equals("/" + entry) || req.path.startsWith("/" + entry + "/"));
+        String path = req.path;
+        if (hasPrefix) {
+            path = path.substring(entry.length() + 1);
+            if (path.isEmpty()) path = "/";
+        }
+        String cookieTok = parseCookie(req.headers.get("cookie"));
+        boolean session = cookieTok != null && validSession(cookieTok);
+        boolean apiTok = hasValidApiToken(req);
+        boolean authed = session || apiTok;
+
+        if (!entry.isEmpty() && !hasPrefix && !authed) {
+            return response(404, "404 Not Found", "", "text/plain; charset=utf-8");
+        }
+
+        if (path.equals("/") || path.equals("/index.html")) {
+            if (!req.method.equals("GET") && !req.method.equals("HEAD")) return response(405, "{\"ok\":false}");
+            return serveIndex(hasPrefix);
+        }
+        if (path.equals("/api/auth/status") && req.method.equals("GET"))
+            return json("{\"ok\":true,\"authenticated\":" + session + "}");
+        if (path.equals("/api/login") && req.method.equals("POST")) return doLogin(req);
+        if (path.equals("/api/logout") && req.method.equals("POST")) {
+            if (cookieTok != null) sessions.remove(cookieTok);
+            return json("{\"ok\":true}");
+        }
+        if (!authed) return response(401, "{\"ok\":false,\"error\":\"未登录或缺少有效的 API Token\"}");
+
+        if (path.equals("/api/entry/status") && req.method.equals("GET"))
+            return json("{\"ok\":true,\"enabled\":" + !entry.isEmpty() + ",\"entry\":\"" + entry + "\"}");
+        if (path.equals("/api/entry") && req.method.equals("POST")) {
+            if (!session) return response(401, "{\"ok\":false,\"error\":\"请在网页登录后管理安全入口\"}");
+            String action = jsonString(req.body, "action");
+            String next = entry;
+            if ("disable".equals(action)) next = "";
+            else if ("rotate".equals(action)) next = randomEntry();
+            else if ("set".equals(action)) next = jsonString(req.body, "value").replaceAll("^/+|/+$", "");
+            else if ("enable".equals(action) && entry.isEmpty()) next = randomEntry();
+            else if (!"enable".equals(action)) return response(400, "{\"ok\":false,\"error\":\"未知操作\"}");
+            saveEntry(next);
+            String cur = getEntry();
+            return json("{\"ok\":true,\"enabled\":" + !cur.isEmpty() + ",\"entry\":\"" + cur + "\",\"changed\":true}");
+        }
+        if (path.equals("/api/token/status") && req.method.equals("GET")) {
+            if (!session) return response(401, "{\"ok\":false,\"error\":\"请在网页登录后管理 API Token\"}");
+            return json(tokensResult());
+        }
+        if (path.equals("/api/token/create") || path.equals("/api/token/rotate")) {
+            if (!session) return response(401, "{\"ok\":false,\"error\":\"请在网页登录后管理 API Token\"}");
+            String t = randomToken();
+            tokens.put(t, true);
+            saveTokens();
+            return json("{\"ok\":true,\"token\":\"" + t + "\",\"tokens\":" + tokenListJson() + "}");
+        }
+        if (path.equals("/api/token/delete") && req.method.equals("POST")) {
+            if (!session) return response(401, "{\"ok\":false,\"error\":\"请在网页登录后管理 API Token\"}");
+            int removed = tokens.remove(jsonString(req.body, "token")) != null ? 1 : 0;
+            saveTokens();
+            return json("{\"ok\":true,\"removed\":" + removed + ",\"tokens\":" + tokenListJson() + "}");
+        }
+        if (path.equals("/api/token/clear") || path.equals("/api/token/disable")) {
+            if (!session) return response(401, "{\"ok\":false,\"error\":\"请在网页登录后管理 API Token\"}");
+            tokens.clear(); saveTokens();
+            return json("{\"ok\":true,\"tokens\":[]}");
+        }
+        if (path.equals("/api/sms") && req.method.equals("GET")) return doSms(req);
+        if (path.equals("/api/conversation") && req.method.equals("GET")) return doConversation(req);
+        return response(404, "{\"ok\":false,\"error\":\"该接口在免 root 测试模式下未实现\"}");
+    }
+
+    /* ==================== 业务 ==================== */
+
+    private Resp serveIndex(boolean hasPrefix) {
+        String html = null;
+        try (ZipInputStream zis = new ZipInputStream(context.getAssets().open("payload.zip"))) {
+            ZipEntry e;
+            while ((e = zis.getNextEntry()) != null) {
+                if ("webroot/index.html".equals(e.getName())) {
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = zis.read(buf)) > 0) bos.write(buf, 0, n);
+                    html = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+                    break;
+                }
+            }
+        } catch (Exception ignored) {}
+        if (html == null) return response(500, "页面文件缺失", "", "text/plain; charset=utf-8");
+        String entry = getEntry();
+        String apiEntry = hasPrefix ? "/" + entry : "";
+        String inject = "<script>window.__SAFE_ENTRY__=\"" + apiEntry +
+                "\";window.__SAFE_ENTRY_PATH__=\"" + entry + "\";</script>";
+        return response(200, html.replace("<head>", "<head>" + inject), "", "text/html; charset=utf-8");
+    }
+
+    private Resp doLogin(Request req) {
+        String pw = jsonString(req.body, "password");
+        Map<String, String> conf = readConf(new File(dataDir, "auth.conf"));
+        String salt = conf.get("AUTH_SALT");
+        String hash = conf.get("AUTH_HASH");
+        boolean ok = (salt == null || hash == null) ? "123456".equals(pw)
+                : sha256Hex(salt + pw).equalsIgnoreCase(hash);
+        if (!ok) return response(401, "{\"ok\":false,\"error\":\"密码不正确\"}");
+        String tok = randomToken();
+        sessions.put(tok, System.currentTimeMillis() + 12 * 60 * 60 * 1000);
+        Resp r = json("{\"ok\":true}");
+        return new Resp(r.head.replace("\r\n\r\n",
+                "\r\nSet-Cookie: sms_session=" + tok +
+                "; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200\r\n\r\n"), r.body);
+    }
+
+    private static class SmsRow {
+        final String id, address, body, date, read, type;
+        final long dateMs;
+        SmsRow(String id, String address, String body, long dateMs, String date, String read, String type) {
+            this.id = id; this.address = address; this.body = body;
+            this.dateMs = dateMs; this.date = date; this.read = read; this.type = type;
+        }
+    }
+
+    /** 核心：App 自身 ContentResolver 普通应用权限查询 */
+    private List<SmsRow> querySms(String where, String[] args) {
+        List<SmsRow> rows = new ArrayList<>();
+        try {
+            android.database.Cursor c = context.getContentResolver().query(
+                    Uri.parse("content://sms"),
+                    new String[]{"_id", "address", "body", "date", "read", "type"},
+                    where, args, "date DESC");
+            if (c == null) return rows;
+            try {
+                int iId = c.getColumnIndex("_id"), iAddr = c.getColumnIndex("address"),
+                    iBody = c.getColumnIndex("body"), iDate = c.getColumnIndex("date"),
+                    iRead = c.getColumnIndex("read"), iType = c.getColumnIndex("type");
+                while (c.moveToNext()) {
+                    long ms = iDate >= 0 ? c.getLong(iDate) : 0L;
+                    rows.add(new SmsRow(
+                            iId >= 0 ? nvl(c.getString(iId)) : "",
+                            iAddr >= 0 ? nvl(c.getString(iAddr)) : "",
+                            iBody >= 0 ? nvl(c.getString(iBody)) : "",
+                            ms, dateFmt.format(new Date(ms)),
+                            iRead >= 0 ? nvl(c.getString(iRead)) : "0",
+                            iType >= 0 ? nvl(c.getString(iType)) : "1"));
+                }
+            } finally { c.close(); }
+        } catch (Exception e) {
+            writeMode("error:" + String.valueOf(e.getMessage()).substring(0,
+                    Math.min(120, String.valueOf(e.getMessage()).length())));
+        }
+        writeMode("app");
+        return rows;
+    }
+
+    private Resp doSms(Request req) {
+        int limit = 100;
+        try { limit = Integer.parseInt(req.query.get("limit")); } catch (Exception ignored) {}
+        limit = Math.max(1, Math.min(2000, limit));
+        String filter = orEmpty(req.query.get("filter"));
+        String keyword = orEmpty(req.query.get("keyword")).toLowerCase(Locale.US);
+        List<SmsRow> rows = querySms(null, null);
+
+        class Conv {
+            SmsRow first; int count, unread; boolean hasInbox, hit;
+            Conv(SmsRow r) { first = r; }
+        }
+        Map<String, Conv> map = new LinkedHashMap<>();
+        for (SmsRow r : rows) {
+            Conv c = map.get(r.address);
+            if (c == null) { c = new Conv(r); map.put(r.address, c); }
+            c.count++;
+            if ("0".equals(r.read)) c.unread++;
+            if ("1".equals(r.type)) c.hasInbox = true;
+            if (keyword.isEmpty() || r.body.toLowerCase(Locale.US).contains(keyword)
+                    || r.address.toLowerCase(Locale.US).contains(keyword)) c.hit = true;
+        }
+        StringBuilder items = new StringBuilder();
+        int shown = 0;
+        for (Conv c : map.values()) {
+            if (!c.hit) continue;
+            if ("unread".equals(filter) && c.unread == 0) continue;
+            if ("inbox".equals(filter) && !c.hasInbox) continue;
+            if (shown >= limit) break;
+            if (shown++ > 0) items.append(',');
+            SmsRow r = c.first;
+            items.append("{\"id\":").append(j(r.id))
+                 .append(",\"address\":").append(j(r.address))
+                 .append(",\"body\":").append(j(r.body))
+                 .append(",\"date\":").append(j(r.date))
+                 .append(",\"dateMs\":\"").append(r.dateMs).append("\"")
+                 .append(",\"read\":").append(j(r.read))
+                 .append(",\"type\":").append(j(r.type))
+                 .append(",\"count\":").append(c.count)
+                 .append(",\"unread\":").append(c.unread).append('}');
+        }
+        return json("{\"ok\":true,\"count\":" + map.size() + ",\"limit\":" + limit +
+                ",\"device\":\"local\",\"items\":[" + items + "]}");
+    }
+
+    private Resp doConversation(Request req) {
+        String addr = orEmpty(req.query.get("address"));
+        List<SmsRow> rows = querySms("address=?", new String[]{addr});
+        StringBuilder items = new StringBuilder();
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            if (items.length() > 0) items.append(',');
+            SmsRow r = rows.get(i);
+            items.append("{\"id\":").append(j(r.id))
+                 .append(",\"address\":").append(j(r.address))
+                 .append(",\"body\":").append(j(r.body))
+                 .append(",\"date\":").append(j(r.date))
+                 .append(",\"dateMs\":\"").append(r.dateMs).append("\"")
+                 .append(",\"read\":").append(j(r.read))
+                 .append(",\"type\":").append(j(r.type)).append('}');
+        }
+        return json("{\"ok\":true,\"count\":" + rows.size() +
+                ",\"address\":" + j(addr) + ",\"items\":[" + items + "]}");
+    }
+
+    /* ==================== 工具 ==================== */
+
+    private static String nvl(String s) { return s == null ? "" : s; }
+    private static String orEmpty(String s) { return s == null ? "" : s; }
+
+    private static String parseCookie(String header) {
+        if (header == null) return null;
+        for (String p : header.split(";")) {
+            String kv = p.trim();
+            if (kv.startsWith("sms_session=")) return kv.substring("sms_session=".length());
+        }
+        return null;
+    }
+
+    private boolean validSession(String tok) {
+        Long exp = sessions.get(tok);
+        if (exp == null) return false;
+        if (exp < System.currentTimeMillis()) { sessions.remove(tok); return false; }
+        return true;
+    }
+
+    private boolean hasValidApiToken(Request req) {
+        if (tokens.isEmpty()) return false;
+        String auth = orEmpty(req.headers.get("authorization"));
+        String cand = auth.startsWith("Bearer ") ? auth.substring(7).trim()
+                : orEmpty(req.headers.get("x-api-token")).trim();
+        return !cand.isEmpty() && tokens.containsKey(cand);
+    }
+
+    private String getEntry() {
+        try { return new String(java.nio.file.Files.readAllBytes(new File(dataDir, ".entry").toPath()),
+                StandardCharsets.UTF_8).trim().replaceAll("^/+|/+$", ""); }
+        catch (Exception e) { return ""; }
+    }
+
+    private void saveEntry(String v) {
+        try {
+            File f = new File(dataDir, ".entry");
+            java.nio.file.Files.write(f.toPath(), v.getBytes(StandardCharsets.UTF_8));
+            f.setReadable(false, false); f.setReadable(true, true);
+            f.setWritable(false, false); f.setWritable(true, true);
+            writeMode("app");
+        } catch (Exception ignored) {}
+    }
+
+    private Map<String, String> readConf(File f) {
+        Map<String, String> out = new HashMap<>();
+        if (!f.exists()) return out;
+        try {
+            for (String line : java.nio.file.Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
+                int i = line.indexOf('=');
+                if (i > 0) out.put(line.substring(0, i).trim(), line.substring(i + 1).trim());
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private void loadTokens() {
+        tokens.clear();
+        File f = new File(dataDir, ".api_tokens");
+        if (!f.exists()) return;
+        try {
+            for (String line : java.nio.file.Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {
+                String t = line.trim();
+                if (t.length() >= 16) tokens.put(t, true);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void saveTokens() {
+        try {
+            StringBuilder sb = new StringBuilder();
+            for (String t : tokens.keySet()) sb.append(t).append('\n');
+            java.nio.file.Files.write(new File(dataDir, ".api_tokens").toPath(),
+                    sb.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {}
+    }
+
+    private String tokensResult() {
+        return "{\"ok\":true,\"tokens\":" + tokenListJson() + "}";
+    }
+
+    private String tokenListJson() {
+        StringBuilder sb = new StringBuilder("[");
+        boolean first = true;
+        for (String t : tokens.keySet()) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append(j(t));
+        }
+        return sb.append(']').toString();
+    }
+
+    private void writeMode(String mode) {
+        try { java.nio.file.Files.write(new File(dataDir, "query_mode").toPath(),
+                mode.getBytes(StandardCharsets.UTF_8)); } catch (Exception ignored) {}
+    }
+
+    private static String sha256Hex(String s) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format("%02x", b & 0xFF));
+            return sb.toString();
+        } catch (Exception e) { return ""; }
+    }
+
+    private static String randomToken() {
+        byte[] b = new byte[24];
+        new SecureRandom().nextBytes(b);
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format("%02x", x & 0xFF));
+        return sb.toString();
+    }
+
+    private static String randomEntry() {
+        String ab = "abcdefghijkmnopqrstuvwxyz23456789";
+        SecureRandom r = new SecureRandom();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 10; i++) sb.append(ab.charAt(r.nextInt(ab.length())));
+        return sb.toString();
+    }
+
+    private static String urlDecode(String s) {
+        try { return URLDecoder.decode(s, "UTF-8"); } catch (Exception e) { return s; }
+    }
+
+    private static final Pattern JSON_STR = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+
+    private static String jsonString(String body, String key) {
+        Matcher m = JSON_STR.matcher(body);
+        while (m.find()) {
+            if (key.equals(m.group(1))) {
+                return m.group(2).replace("\\\"", "\"").replace("\\\\", "\\")
+                        .replace("\\n", "\n").replace("\\t", "\t");
+            }
+        }
+        return "";
+    }
+
+    /** 完整 JSON 字符串转义（含 U+0000–U+001F 控制字符） */
+    private static String j(String s) {
+        StringBuilder sb = new StringBuilder("\"");
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            switch (ch) {
+                case '\\': sb.append("\\\\"); break;
+                case '"': sb.append("\\\""); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                case '\b': sb.append("\\b"); break;
+                case '\f': sb.append("\\f"); break;
+                default:
+                    if (ch < 0x20) sb.append(String.format("\\u%04x", (int) ch));
+                    else sb.append(ch);
+            }
+        }
+        return sb.append('"').toString();
+    }
+}

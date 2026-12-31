@@ -57,6 +57,8 @@ public class MainActivity extends Activity {
     private TextView infoView;
     private SharedPreferences prefs;
     private boolean rootOk = false;
+    private String preferMode = "auto";
+    private AppHttpServer appServer = null;
     private int bgColor, cardColor, textColor, mutedColor, okColor, warnColor, codeColor;
     private int btnBgColor, btnTextColor;
     private Boolean lastDark = null;
@@ -71,6 +73,7 @@ public class MainActivity extends Activity {
         initThemeColors();
         port = loadPort();
         bindAll = prefs.getBoolean("bind_all", true);
+        preferMode = prefs.getString("run_mode", "auto");
         buildUi();
         startInit();
     }
@@ -149,7 +152,7 @@ public class MainActivity extends Activity {
         row1.setGravity(Gravity.CENTER_VERTICAL);
         row1.setPadding(0, dp(16), 0, 0);
         row1.addView(makeBtn("⚙ 配置", v -> showConfigDialog()), btnParam());
-        row1.addView(makeBtn("启动/重启", v -> restartService()), btnParam());
+        row1.addView(makeBtn("启动", v -> startService()), btnParam());
         row1.addView(makeBtn("停止", v -> stopService()), btnParam());
         card.addView(row1);
 
@@ -161,6 +164,13 @@ public class MainActivity extends Activity {
         row2.addView(makeBtn("🌐 浏览器打开", v -> openInBrowser()), btnParam());
         row2.addView(makeBtn("日志", v -> showLog()), btnParam());
         card.addView(row2);
+
+        LinearLayout row3 = new LinearLayout(this);
+        row3.setOrientation(LinearLayout.HORIZONTAL);
+        row3.setGravity(Gravity.CENTER_VERTICAL);
+        row3.setPadding(0, dp(8), 0, 0);
+        row3.addView(makeBtn("🔄 运行模式（root / 免 root）", v -> showModeDialog()), btnParam());
+        card.addView(row3);
 
         content.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -174,7 +184,7 @@ public class MainActivity extends Activity {
                 "1. 本应用仅用于启动/停止守护进程与修改配置，网页需在系统浏览器中打开。\n" +
                 "2. 首次启动需要 root 授权（Magisk / KernelSU / APatch），用于部署服务与读写短信。\n" +
                 "3. 服务独立于本应用常驻运行，退出本应用后仍可继续用浏览器访问。\n" +
-                "4. 无 root 时也可进入并预置配置，获得授权后点「启动/重启」生效。");
+                "4. 无 root 时也可进入并预置配置，获得授权后点「启动」生效。");
         content.addView(hint, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         scroll.addView(content, new LinearLayout.LayoutParams(
@@ -286,15 +296,23 @@ public class MainActivity extends Activity {
     private void refreshStatus() {
         new Thread(() -> {
             final boolean running = isPortOpen();
+            final String mode = runCmd("cat " + dataDir() + "/query_mode 2>/dev/null").out.trim();
+            final boolean isDefault = isDefaultSmsApp();
             ui.post(() -> {
-                statusView.setText(rootOk
-                        ? (running ? "✅ root 已授权 · 服务运行中" : "✅ root 已授权 · 服务未启动")
-                        : "⚠️ 未获得 root 权限 · 可先点「⚙ 配置」");
-                statusView.setTextColor(rootOk ? okColor : warnColor);
+                statusView.setText(running
+                        ? (rootOk ? "✅ root 已授权 · 服务运行中" : "✅ 普通应用权限 · 服务运行中")
+                        : (rootOk ? "✅ root 已授权 · 服务未启动" : "⚠️ 服务未启动 · 点「启动」"));
+                statusView.setTextColor(running ? okColor : warnColor);
                 infoView.setText("访问地址：" + (running ? webUrl() : "（服务未运行）") +
                         "\n监听范围：" + (bindAll ? "所有网卡 0.0.0.0:" + port : "仅本机 127.0.0.1:" + port) +
                         "\n安全入口：" + (TextUtils.isEmpty(prefs.getString("entry", ""))
-                                ? "关闭" : "/" + prefs.getString("entry", "") + "（仅未登录时需要）"));
+                                ? "关闭" : "/" + prefs.getString("entry", "") + "（仅未登录时需要）") +
+                        "\n运行模式：" + ("app".equals(preferMode) ? "强制免 root（App UID）"
+                                : "root".equals(preferMode) ? "强制 root" :
+                                "自动（当前：" + (useRoot() ? "root" : "免 root") + "）") +
+                        "\n默认短信 App：" + (isDefault ? "是" : "否") +
+                        "\n短信查询模式：" + (mode.isEmpty() ? "未查询"
+                                : "app".equals(mode) ? "普通应用权限" : mode));
             });
         }, "sms-status").start();
     }
@@ -302,7 +320,7 @@ public class MainActivity extends Activity {
     private void openInBrowser() {
         new Thread(() -> {
             if (!isPortOpen()) {
-                toast("服务未运行，请先点「启动/重启」");
+                toast("服务未运行，请先点「启动」");
                 return;
             }
             ui.post(() -> {
@@ -316,20 +334,62 @@ public class MainActivity extends Activity {
         }, "sms-open").start();
     }
 
+    private boolean isDefaultSmsApp() {
+        try {
+            android.app.role.RoleManager rm =
+                    (android.app.role.RoleManager) getSystemService(Context.ROLE_SERVICE);
+            if (rm != null && rm.isRoleHeld(android.app.role.RoleManager.ROLE_SMS)) return true;
+        } catch (Exception ignored) {}
+        return execApp("cmd role get-role-holders android.app.role.SMS").out.trim()
+                .equals(getPackageName())
+                || getPackageName().equals(android.provider.Settings.Secure.getString(
+                        getContentResolver(), "sms_default_application"));
+    }
+
+    /** 运行模式切换弹窗 */
+    private void showModeDialog() {
+        String[] labels = {"自动（有 root 用 root，否则免 root）", "强制 root（需授权）", "强制免 root（App UID，普通权限）"};
+        String[] values = {"auto", "root", "app"};
+        int checked = Math.max(0, java.util.Arrays.asList(values).indexOf(preferMode));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("🔄 运行模式")
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    String next = values[which];
+                    d.dismiss();
+                    if ("root".equals(next) && !rootOk && !execRoot("id -u").out.trim().equals("0")) {
+                        toast("未获得 root 授权，无法使用强制 root 模式");
+                        return;
+                    }
+                    new Thread(() -> {
+                        stopCurrentServiceSilently();
+                        preferMode = next;
+                        prefs.edit().putString("run_mode", next).apply();
+                        setStatus("⏳ 切换运行模式…");
+                        if (deployAndStart()) refreshStatus();
+                    }, "sms-mode").start();
+                })
+                .setNegativeButton("取消", null)
+                .create();
+        styleDialog(dialog);
+        dialog.show();
+    }
+
+    private void stopCurrentServiceSilently() {
+        if (appServer != null) { appServer.stop(); appServer = null; }
+        if (useRoot()) {
+            runCmd("sh " + shellQuote(DATA_DIR + "/bin/stop.sh") + " >/dev/null 2>&1");
+        }
+    }
+
     /* ==================== 初始化 ==================== */
 
     private void startInit() {
         new Thread(() -> {
             RootResult r = execRoot("id -u");
             rootOk = (r.code == 0 && "0".equals(r.out.trim()));
-            if (!rootOk) {
-                refreshStatus();
-                return;
-            }
-            setStatus("✅ root 已授权，正在部署服务…");
-            if (deployAndStart()) {
-                refreshStatus();
-            }
+            setStatus(rootOk ? "✅ root 已授权，正在部署服务…"
+                    : "ℹ️ 未获得 root，以普通应用权限启动测试服务…");
+            if (deployAndStart()) refreshStatus();
         }, "sms-init").start();
     }
 
@@ -343,17 +403,27 @@ public class MainActivity extends Activity {
         }
 
         String payload = new File(getFilesDir(), "payload").getAbsolutePath();
-        String deploy =
-                "mkdir -p " + DATA_DIR + " && " +
-                "cp -r " + shellQuote(payload) + "/. " + DATA_DIR + "/ && " +
-                "chmod 755 " + DATA_DIR + "/bin/*.sh && " +
-                "sh " + STOP_SH + " >/dev/null 2>&1; " +
-                "sh " + START_SH;
-        RootResult dep = execRoot(deploy);
-        if (dep.code != 0 && !dep.out.contains("已启动")) {
-            setStatus("❌ 部署失败: " + firstLine(dep.out));
-            return false;
+        boolean ok;
+        if (useRoot()) {
+            String deploy =
+                    "mkdir -p " + DATA_DIR + " && " +
+                    "cp -r " + shellQuote(payload) + "/. " + DATA_DIR + "/ && " +
+                    "chmod 755 " + DATA_DIR + "/bin/*.sh && " +
+                    "printf '%s' " + shellQuote("APP_PKG=" + getPackageName() +
+                            "\nAPP_UID=" + android.os.Process.myUid() + "\n") +
+                    " > " + DATA_DIR + "/app_identity.conf && chmod 600 " + DATA_DIR + "/app_identity.conf && " +
+                    "sh " + STOP_SH + " >/dev/null 2>&1; " +
+                    "sh " + START_SH;
+            RootResult dep = runCmd(deploy);
+            ok = dep.code == 0 || dep.out.contains("已启动");
+            if (!ok) setStatus("❌ 部署失败: " + firstLine(dep.out));
+        } else {
+            if (appServer != null) appServer.stop();
+            appServer = new AppHttpServer(this, port, new File(dataDir()), bindAll);
+            ok = appServer.start();
+            if (!ok) setStatus("❌ 无法监听 " + port + " 端口");
         }
+        if (!ok) return false;
         setStatus("⏳ 等待服务启动…");
         if (!waitForPort(8000)) {
             setStatus("❌ 服务未监听 " + port + " 端口，请查看日志");
@@ -365,8 +435,7 @@ public class MainActivity extends Activity {
     /** 解压 assets/payload.zip 到应用私有 files/payload 目录 */
     private void unzipPayload() throws IOException {
         File outDir = new File(getFilesDir(), "payload");
-        deleteRecursive(outDir);
-        if (!outDir.mkdirs()) throw new IOException("无法创建目录 " + outDir);
+        if (!outDir.exists() && !outDir.mkdirs()) throw new IOException("无法创建目录 " + outDir);
 
         ZipInputStream zis = new ZipInputStream(getAssets().open("payload.zip"));
         try {
@@ -494,17 +563,13 @@ public class MainActivity extends Activity {
                 .apply();
         refreshStatus();
 
-        if (!rootOk) {
-            toast("已保存到本机，获得 root 并启动服务后生效");
-            return;
-        }
-
         new Thread(() -> {
+            String d = dataDir();
             StringBuilder cmd = new StringBuilder();
-            cmd.append("mkdir -p ").append(DATA_DIR).append(" && ")
+            cmd.append("mkdir -p ").append(d).append(" && ")
                .append("printf '%s' ").append(shellQuote("PORT=" + port + "\nBIND_ALL=" + (bindAllVal ? 1 : 0) + "\n"))
-               .append(" > ").append(CONFIG_FILE).append(" && ")
-               .append("chmod 600 ").append(CONFIG_FILE);
+               .append(" > ").append(d + "/config.conf").append(" && ")
+               .append("chmod 600 ").append(d + "/config.conf");
 
             if (!newPwd.isEmpty()) {
                 String salt = readAuthSalt();
@@ -512,10 +577,10 @@ public class MainActivity extends Activity {
                 String hash = sha256Hex(salt + newPwd);
                 cmd.append(" && printf '%s' ")
                    .append(shellQuote("AUTH_SALT=" + salt + "\nAUTH_HASH=" + hash + "\nAUTH_DEFAULT=0\n"))
-                   .append(" > ").append(AUTH_FILE)
-                   .append(" && chmod 600 ").append(AUTH_FILE);
+                   .append(" > ").append(d + "/auth.conf")
+                   .append(" && chmod 600 ").append(d + "/auth.conf");
             }
-            if (autostart) {
+            if (useRoot() && autostart) {
                 cmd.append(" && mkdir -p /data/adb/service.d && printf '%s' ")
                    .append(shellQuote("#!/system/bin/sh\nsh " + START_SH + "\n"))
                    .append(" > ").append(AUTOSTART_SH)
@@ -523,12 +588,20 @@ public class MainActivity extends Activity {
             } else {
                 cmd.append(" && rm -f ").append(AUTOSTART_SH);
             }
-            cmd.append(" && sh ").append(STOP_SH).append(" >/dev/null 2>&1; sh ").append(START_SH);
+            String payload = new File(getFilesDir(), "payload").getAbsolutePath();
+            cmd.append(" && sh ").append(shellQuote(payload + "/bin/stop.sh"))
+               .append(" >/dev/null 2>&1; sh ").append(shellQuote(payload + "/bin/start.sh"));
 
-            RootResult r = execRoot(cmd.toString());
-            if (r.code != 0 && !r.out.contains("已启动")) {
-                setStatus("❌ 配置写入失败: " + firstLine(r.out));
-                return;
+            RootResult r = runCmd(cmd.toString());
+            if (useRoot()) {
+                if (r.code != 0 && !r.out.contains("已启动")) {
+                    setStatus("❌ 配置写入失败: " + firstLine(r.out));
+                    return;
+                }
+            } else {
+                stopCurrentServiceSilently();
+                appServer = new AppHttpServer(MainActivity.this, port, new File(dataDir()), bindAll);
+                if (!appServer.start()) { setStatus("❌ 无法监听 " + port + " 端口"); return; }
             }
             if (!waitForPort(8000)) {
                 setStatus("❌ 服务未监听 " + port + " 端口");
@@ -540,7 +613,7 @@ public class MainActivity extends Activity {
     }
 
     private String readAuthSalt() {
-        RootResult r = execRoot("cat " + AUTH_FILE + " 2>/dev/null");
+        RootResult r = runCmd("cat " + dataDir() + "/auth.conf 2>/dev/null");
         for (String line : r.out.split("\n")) {
             if (line.startsWith("AUTH_SALT=")) return line.substring("AUTH_SALT=".length()).trim();
         }
@@ -631,19 +704,20 @@ public class MainActivity extends Activity {
         }
         prefs.edit().putString("entry", entryVal).apply();
         refreshStatus();
-        if (!rootOk) {
-            toast("已保存到本机，获得 root 并启动服务后生效");
-            return;
-        }
         new Thread(() -> {
-            String cmd = "mkdir -p " + DATA_DIR + " && " +
-                    "printf '%s' " + shellQuote(entryVal) + " > " + ENTRY_FILE + " && " +
-                    "chmod 600 " + ENTRY_FILE + " && " +
-                    "sh " + STOP_SH + " >/dev/null 2>&1; sh " + START_SH;
-            RootResult r = execRoot(cmd);
-            if (r.code != 0 && !r.out.contains("已启动")) {
+            String d = dataDir();
+            String cmd = "mkdir -p " + d + " && " +
+                    "printf '%s' " + shellQuote(entryVal) + " > " + d + "/.entry && " +
+                    "chmod 600 " + d + "/.entry";
+            RootResult r = runCmd(cmd);
+            if (r.code != 0) {
                 setStatus("❌ 安全入口更新失败: " + firstLine(r.out));
                 return;
+            }
+            if (!useRoot()) {
+                stopCurrentServiceSilently();
+                appServer = new AppHttpServer(MainActivity.this, port, new File(dataDir()), bindAll);
+                if (!appServer.start()) { setStatus("❌ 无法监听 " + port + " 端口"); return; }
             }
             if (!waitForPort(8000)) {
                 setStatus("❌ 服务未监听 " + port + " 端口");
@@ -682,18 +756,17 @@ public class MainActivity extends Activity {
 
     /* ==================== 服务操作 ==================== */
 
-    private void restartService() {
+    private void startService() {
         new Thread(() -> {
-            if (!rootOk) {
-                RootResult r = execRoot("id -u");
-                rootOk = (r.code == 0 && "0".equals(r.out.trim()));
-                if (!rootOk) {
-                    refreshStatus();
-                    toast("未获得 root，无法启动守护进程");
-                    return;
-                }
+            RootResult r = execRoot("id -u");
+            rootOk = (r.code == 0 && "0".equals(r.out.trim()));
+            if (!rootOk) toast("将以普通应用权限启动测试服务");
+            if (isPortOpen()) {
+                toast("服务已在运行");
+                refreshStatus();
+                return;
             }
-            setStatus("⏳ 启动/重启服务…");
+            setStatus("⏳ 启动服务…");
             if (deployAndStart()) {
                 refreshStatus();
                 toast("服务已启动");
@@ -702,12 +775,19 @@ public class MainActivity extends Activity {
     }
 
     private void stopService() {
-        if (!rootOk) { toast("守护进程未运行"); return; }
         setStatus("⏳ 停止服务…");
-        runAsync("sh " + STOP_SH, "⏹ 服务已停止", () -> refreshStatus());
+        if (useRoot()) {
+            runAsync("sh " + STOP_SH, "⏹ 服务已停止", () -> refreshStatus());
+        } else {
+            if (appServer != null) appServer.stop();
+            appServer = null;
+            setStatus("⏹ 服务已停止");
+            refreshStatus();
+        }
     }
 
     private void showLog() {
+        if (!useRoot()) { toast("免 root 测试模式无 shell 日志"); return; }
         runAsync("tail -n 60 " + LOG_FILE + " 2>/dev/null || echo '(暂无日志)'", null, () -> {
             final String log = lastResult;
             ui.post(() -> {
@@ -733,7 +813,7 @@ public class MainActivity extends Activity {
 
     private void runAsync(final String cmd, final String okMsg, final Runnable done) {
         new Thread(() -> {
-            RootResult r = execRoot(cmd);
+            RootResult r = runCmd(cmd);
             lastResult = r.out;
             if (okMsg != null) setStatus(r.code == 0 ? okMsg : "❌ 执行失败: " + firstLine(r.out));
             if (done != null) done.run();
@@ -748,11 +828,38 @@ public class MainActivity extends Activity {
         RootResult(int code, String out) { this.code = code; this.out = out; }
     }
 
-    private static RootResult execRoot(String command) {
+    private boolean useRoot() {
+        if ("app".equals(preferMode)) return false;
+        return rootOk;
+    }
+
+    private String dataDir() {
+        return useRoot() ? DATA_DIR : getFilesDir().getAbsolutePath() + "/sms-webtoolkit-data";
+    }
+
+    private RootResult runCmd(String command) {
+        return execPb(makePb(command, useRoot(), dataDir()));
+    }
+
+    private RootResult execApp(String command) {
+        return execPb(makePb(command, false, dataDir()));
+    }
+
+    private RootResult execRoot(String command) {
+        return execPb(makePb(command, true, DATA_DIR));
+    }
+
+    private static ProcessBuilder makePb(String command, boolean asRoot, String dd) {
+        ProcessBuilder pb = asRoot ? new ProcessBuilder("su", "-c", command)
+                                   : new ProcessBuilder("sh", "-c", command);
+        pb.environment().put("SMS_WEBTOOLKIT_DATA_DIR", dd);
+        pb.redirectErrorStream(true);
+        return pb;
+    }
+
+    private static RootResult execPb(ProcessBuilder pb) {
         Process p = null;
         try {
-            ProcessBuilder pb = new ProcessBuilder("su", "-c", command);
-            pb.redirectErrorStream(true);
             p = pb.start();
             BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), "UTF-8"));
             StringBuilder sb = new StringBuilder();

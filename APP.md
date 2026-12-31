@@ -60,6 +60,7 @@ adb install -r sms-webtoolkit-app.apk
 | 按钮 | 功能 |
 |------|------|
 | ⚙ 配置 | 打开原生配置面板（见下） |
+| 🔄 运行模式 | 切换 自动 / 强制 root / 强制免 root（见下） |
 | 🔒 安全入口 | 打开原生安全入口管理弹窗（随机 / 关闭 / 设置，点击空白处关闭） |
 | 启动/重启 | 检测 root → 部署并启动守护进程（无 root 时重新请求授权） |
 | 停止 | 执行 `bin/stop.sh`，结束守护进程 |
@@ -84,6 +85,18 @@ adb install -r sms-webtoolkit-app.apk
 | 设置 | 将自定义入口（3–64 位字母/数字/下划线/连字符）写入 `.entry` |
 
 弹窗显示当前状态与完整访问地址（局域网 IP + 端口 + `/<入口>/`）；点击弹窗外空白处关闭。无 root 时先保存到本机，授权启动后生效。
+## 运行模式（root / 免 root）
+
+控制页「🔄 运行模式」提供三种模式（保存到本机）：
+
+| 模式 | 行为 |
+|------|------|
+| 自动（默认） | 有 root 授权用 root 守护进程，否则用 App 内置 `AppHttpServer` 以普通应用权限运行 |
+| 强制 root | 部署到 `/data/adb/sms-webtoolkit`，root 守护进程 |
+| 强制免 root | 不申请 root：App 内置 HTTP 服务监听端口，用 `ContentResolver.query("content://sms")` 读取短信，数据目录为 App 私有 `filesDir/sms-webtoolkit-data` |
+
+免 root 模式无 shell 日志；状态区会显示「运行模式」「默认短信 App」「短信查询模式」。当应用被设为默认短信 App 时，由 `RoleManager.isRoleHeld(ROLE_SMS)` 准确识别。
+
 ## 与电脑版的关系
 
 - **安全入口**：与电脑版一致，仅未登录时需要；登录成功后自动跳回根域名，之后无需入口前缀。

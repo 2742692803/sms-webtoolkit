@@ -2,7 +2,7 @@
 # ===================================================================
 #  SMS WebToolkit · 停止脚本
 # ===================================================================
-DATA_DIR=/data/adb/sms-webtoolkit
+DATA_DIR=${SMS_WEBTOOLKIT_DATA_DIR:-/data/adb/sms-webtoolkit}
 PIDFILE=$DATA_DIR/server.pid
 
 stop_server() {

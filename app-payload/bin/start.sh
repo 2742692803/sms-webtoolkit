@@ -10,7 +10,7 @@ case "$_SELFDIR" in
   *)     MODDIR=$_SELFDIR ;;
 esac
 [ -z "$MODDIR" ] && MODDIR=$_SELFDIR
-DATA_DIR=/data/adb/sms-webtoolkit
+DATA_DIR=${SMS_WEBTOOLKIT_DATA_DIR:-/data/adb/sms-webtoolkit}
 CONF_FILE=$DATA_DIR/config.conf
 PIDFILE=$DATA_DIR/server.pid
 LOGFILE=$DATA_DIR/server.log
