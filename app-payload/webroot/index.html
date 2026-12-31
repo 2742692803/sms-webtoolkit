@@ -295,9 +295,7 @@
     <h1>📱 短信网页工具箱</h1>
     <span id="status">就绪</span>
     <div class="headActions">
-      <button id="entryBtn" class="secondary">🔒 安全入口</button>
       <button id="tokenBtn" class="secondary">API Token</button>
-      <button id="changePwBtn" class="secondary">🔑 密码</button>
       <button id="logoutBtn" class="dangerBtn">退出</button>
     </div>
   </header>
@@ -354,49 +352,6 @@
     </div>
   </main>
   <div class="foot">数据来源：content://sms（本机）</div>
-</div>
-
-<!-- ==================== 改密码弹窗 ==================== -->
-<div id="pwModal" class="modalMask hidden">
-  <div class="modal">
-    <h2>修改密码</h2>
-    <form id="pwForm" autocomplete="off">
-      <div class="field">
-        <label for="oldPw">当前密码</label>
-        <input id="oldPw" type="password" autocomplete="current-password">
-      </div>
-      <div class="field">
-        <label for="newPw">新密码（至少 6 位）</label>
-        <input id="newPw" type="password" autocomplete="new-password">
-      </div>
-      <div class="field">
-        <label for="newPw2">确认新密码</label>
-        <input id="newPw2" type="password" autocomplete="new-password">
-      </div>
-      <div id="pwMsg" class="msg"></div>
-      <div class="modalActions">
-        <button type="button" id="pwCancel" class="secondary">取消</button>
-        <button type="submit" id="pwSubmit">确认修改</button>
-      </div>
-    </form>
-  </div>
-</div>
-
-<!-- ==================== 安全入口管理弹窗 ==================== -->
-<div id="entryModal" class="modalMask hidden">
-  <div class="modal">
-    <h2>🔒 安全入口</h2>
-    <div class="entryStatus" id="entryStatus">加载中…</div>
-    <div class="entryActions">
-      <button type="button" id="entryRandomBtn" class="secondary">随机</button>
-      <button type="button" id="entryDisableBtn" class="secondary">关闭</button>
-    </div>
-    <div class="entryCustom">
-      <input id="entryCustomVal" type="text" placeholder="自定义入口（3-64位字母数字）">
-      <button type="button" id="entrySetBtn">设置</button>
-    </div>
-    <div id="entryMsg" class="msg"></div>
-  </div>
 </div>
 
 <!-- ==================== API Token 弹窗 ==================== -->
@@ -527,51 +482,6 @@ $('loginForm').addEventListener('submit', async (e) => {
 $('logoutBtn').addEventListener('click', async () => {
   try { await api('/api/logout', { method: 'POST' }); } catch (_) {}
   showLogin();
-});
-
-/* ---------- 改密码 ---------- */
-function openPwModal() {
-  $('oldPw').value = ''; $('newPw').value = ''; $('newPw2').value = '';
-  setMsg($('pwMsg'), '');
-  $('pwModal').classList.remove('hidden');
-  setTimeout(() => $('oldPw').focus(), 50);
-}
-function closePwModal() { $('pwModal').classList.add('hidden'); }
-$('changePwBtn').addEventListener('click', openPwModal);
-$('pwCancel').addEventListener('click', closePwModal);
-$('pwModal').addEventListener('click', e => {
-  if (e.target === $('pwModal')) closePwModal();
-});
-
-$('pwForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const oldPassword = $('oldPw').value;
-  const newPassword = $('newPw').value;
-  const confirm = $('newPw2').value;
-  const msg = $('pwMsg'), btn = $('pwSubmit');
-  const fail = t => setMsg(msg, t, 'err');
-
-  if (!oldPassword) return fail('请输入当前密码');
-  if (newPassword.length < 6) return fail('新密码至少 6 位');
-  if (newPassword !== confirm) return fail('两次输入不一致');
-  if (newPassword === oldPassword) return fail('不能与当前密码相同');
-
-  btn.disabled = true;
-  setMsg(msg, '提交中…');
-  try {
-    const { data } = await api('/api/password', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ oldPassword, newPassword })
-    });
-    if (!data.ok) return fail(data.error || '修改失败');
-    setMsg(msg, '密码已修改', 'ok');
-    setTimeout(closePwModal, 1000);
-  } catch (err) {
-    fail(err.message || '网络错误');
-  } finally {
-    btn.disabled = false;
-  }
 });
 
 /* ---------- 发送短信 ---------- */
@@ -858,74 +768,6 @@ $('searchBtn').addEventListener('click', load);
 $('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
 $('filter').addEventListener('change', load);
 $('limit').addEventListener('change', load);
-
-/* ==================== 安全入口管理 ==================== */
-function openEntryModal() {
-  $('entryMsg').textContent = '';
-  $('entryModal').classList.remove('hidden');
-  refreshEntryStatus();
-}
-
-function closeEntryModal() { $('entryModal').classList.add('hidden'); }
-$('entryBtn').addEventListener('click', openEntryModal);
-// 点击弹窗外的空白处关闭窗口
-$('entryModal').addEventListener('click', e => {
-  if (e.target === $('entryModal')) closeEntryModal();
-});
-
-async function refreshEntryStatus() {
-  try {
-    const { data } = await api('/api/entry/status');
-    if (!data.ok) throw new Error(data.error || '获取失败');
-    if (data.enabled) {
-      const full = location.origin + data.entry + '/';
-      $('entryStatus').innerHTML =
-        '状态：<b style="color:var(--ok)">已启用</b><br>' +
-        '安全入口：<code>' + escapeHtml(data.entry) + '</code><br>' +
-        '完整地址：<code>' + escapeHtml(full) + '</code><br>' +
-        '<span style="color:var(--muted)">未登录时不带此路径访问一律 404；登录成功后自动回到根域名，之后无需入口前缀。</span>';
-    } else {
-      $('entryStatus').innerHTML =
-        '状态：<b>未启用（默认）</b><br>' +
-        '<span style="color:var(--muted)">当前任何路径均可访问。开启后将生成随机入口，可有效防止公网扫描。</span>';
-    }
-  } catch (e) {
-    $('entryStatus').textContent = '获取状态失败：' + e.message;
-  }
-}
-
-async function changeEntry(action, value) {
-  const msg = $('entryMsg');
-  setMsg(msg, '处理中…');
-  try {
-    const { data } = await api('/api/entry', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, value })
-    });
-    if (!data.ok) return setMsg(msg, data.error || '操作失败', 'err');
-    if (!data.changed) {
-      setMsg(msg, '入口未变化', 'ok');
-      await refreshEntryStatus();
-      return;
-    }
-    // 入口变化后跳回根域名；已登录会话继续有效，无需重新登录
-    const target = location.origin + '/';
-    setMsg(msg, '已更新，正在跳转…', 'ok');
-    setTimeout(() => { location.href = target; }, 600);
-  } catch (e) {
-    setMsg(msg, e.message || '网络错误', 'err');
-  }
-}
-
-$('entryRandomBtn').addEventListener('click', () => changeEntry('rotate'));
-$('entryDisableBtn').addEventListener('click', () => changeEntry('disable'));
-$('entrySetBtn').addEventListener('click', () => {
-  const val = $('entryCustomVal').value.trim();
-  if (!val) return setMsg($('entryMsg'), '请输入自定义入口', 'err');
-  changeEntry('set', val);
-});
-
 
 /* ==================== API Token 管理 ==================== */
 function openTokenModal() {
