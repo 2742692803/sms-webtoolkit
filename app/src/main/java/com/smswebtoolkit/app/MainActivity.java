@@ -2,10 +2,13 @@ package com.smswebtoolkit.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.PictureInPictureParams;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.util.Rational;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -53,6 +56,7 @@ public class MainActivity extends Activity {
     private static final String AUTOSTART_SH = "/data/adb/service.d/sms-webtoolkit.sh";
     private static final int REQ_SMS_PERMISSION = 1001;
     private static final int REQ_BATTERY_OPTIMIZATION = 1002;
+    private static final int REQ_NOTIF_PERMISSION = 1003;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView statusView;
@@ -61,6 +65,7 @@ public class MainActivity extends Activity {
     private boolean rootOk = false;
     private String preferMode = "auto";
     private AppHttpServer appServer = null;
+    private AlertDialog permDialog = null;
     private int bgColor, cardColor, textColor, mutedColor, okColor, warnColor, codeColor;
     private int btnBgColor, btnTextColor;
     private Boolean lastDark = null;
@@ -136,9 +141,13 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_SMS_PERMISSION) {
+        if (requestCode == REQ_SMS_PERMISSION || requestCode == REQ_NOTIF_PERMISSION) {
             refreshStatus();
-            requestBatteryOptimization();
+            if (permDialog != null && permDialog.isShowing()) {
+                renderPermissionsDialog();
+            } else if (requestCode == REQ_SMS_PERMISSION) {
+                requestBatteryOptimization();
+            }
         }
     }
 
@@ -147,7 +156,11 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_BATTERY_OPTIMIZATION) {
             refreshStatus();
-            startIfAutoStartAllowed();
+            if (permDialog != null && permDialog.isShowing()) {
+                renderPermissionsDialog();
+            } else {
+                startIfAutoStartAllowed();
+            }
         }
     }
 
@@ -171,6 +184,40 @@ public class MainActivity extends Activity {
         cardColor = bgColor;
     }
 
+    private boolean noRootServerRunning() {
+        return !useRoot() && appServer != null;
+    }
+
+    /** 免 root 模式运行中时允许离开后自动进入画中画小窗，避免 ColorOS 超级冻结整个进程 */
+    private void updatePipState() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        try {
+            PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
+            b.setAspectRatio(new Rational(4, 3));
+            if (Build.VERSION.SDK_INT >= 31) {
+                b.setAutoEnterEnabled(noRootServerRunning());
+            }
+            setPictureInPictureParams(b.build());
+        } catch (Exception ignored) {}
+    }
+
+    private void enterPipIfNeeded() {
+        if (Build.VERSION.SDK_INT < 26 || !noRootServerRunning()) return;
+        try {
+            if (isInPictureInPictureMode()) return;
+            PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
+            b.setAspectRatio(new Rational(4, 3));
+            enterPictureInPictureMode(b.build());
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        // API 31+ 由 setAutoEnterEnabled 自动进入；低版本在此手动进入
+        if (Build.VERSION.SDK_INT < 31) enterPipIfNeeded();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -182,6 +229,7 @@ public class MainActivity extends Activity {
             buildUi();
         }
         if (statusView != null) refreshStatus();
+        updatePipState();
     }
 
     /* ==================== 界面 ==================== */
@@ -258,7 +306,7 @@ public class MainActivity extends Activity {
                 "2. 首次启动需要 root 授权（Magisk / KernelSU / APatch），用于部署服务与读写短信。\n" +
                 "3. 服务独立于本应用常驻运行，退出本应用后仍可继续用浏览器访问。\n" +
                 "4. 无 root 时也可进入并预置配置，获得授权后点「启动」生效。\n" +
-                "5. 免 root 模式通过前台服务常驻（通知栏显示「Web 服务运行中」），避免被系统冻结。");
+                "5. 免 root 模式通过前台服务 + 画中画小窗常驻（离开应用会自动缩成小窗），避免被系统冻结导致网页卡顿。");
         content.addView(hint, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         scroll.addView(content, new LinearLayout.LayoutParams(
@@ -398,7 +446,16 @@ public class MainActivity extends Activity {
             ui.post(() -> {
                 try {
                     Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(webUrl()));
-                    startActivity(i);
+                    if (noRootServerRunning() && Build.VERSION.SDK_INT >= 26) {
+                        // 先进入小窗保持进程活跃，等过渡完成后再拉起浏览器
+                        enterPipIfNeeded();
+                        ui.postDelayed(() -> {
+                            try { startActivity(i); }
+                            catch (Exception e) { toast("未找到可用浏览器"); }
+                        }, 400);
+                    } else {
+                        startActivity(i);
+                    }
                 } catch (Exception e) {
                     toast("未找到可用浏览器");
                 }
@@ -467,7 +524,7 @@ public class MainActivity extends Activity {
                     if (android.os.Build.VERSION.SDK_INT >= 33 &&
                             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                                     != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                        requestPermissions(new String[]{ android.Manifest.permission.POST_NOTIFICATIONS }, REQ_SMS_PERMISSION);
+                        requestPermissions(new String[]{ android.Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIF_PERMISSION);
                     }
                 }));
 
@@ -498,12 +555,18 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         sv.addView(box);
+        if (permDialog != null && permDialog.isShowing()) {
+            permDialog.setOnDismissListener(null);
+            permDialog.dismiss();
+        }
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("🛡 权限管理")
                 .setView(sv)
                 .setPositiveButton("完成", null)
                 .create();
         styleDialog(dialog);
+        permDialog = dialog;
+        dialog.setOnDismissListener(d -> { if (permDialog == d) permDialog = null; });
         dialog.show();
     }
 
@@ -571,6 +634,7 @@ public class MainActivity extends Activity {
         boolean ok = appServer.start();
         if (ok) {
             WebToolkitService.start(this);
+            ui.post(this::updatePipState);
         } else {
             appServer = null;
             WebToolkitService.stop(this);
@@ -581,6 +645,7 @@ public class MainActivity extends Activity {
     private void stopCurrentServiceSilently() {
         if (appServer != null) { appServer.stop(); appServer = null; }
         if (!useRoot()) WebToolkitService.stop(this);
+        ui.post(this::updatePipState);
         // 清理当前 UID 下可能遗留的 nc 进程（私有 stop.sh 无法影响 root 进程）
         File payload = new File(getFilesDir(), "payload");
         if (payload.exists()) {
