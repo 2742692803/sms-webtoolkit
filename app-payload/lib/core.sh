@@ -317,6 +317,18 @@ sms_to_conv_json() {
     # 日期格式化由 shell 层预处理（format_dates_in_output），这里透传
     return ms
   }
+  function esc(s,   o,i,c,n) {
+    o=""; n=length(s)
+    for (i=1;i<=n;i++) {
+      c=substr(s,i,1)
+      if (c=="\\") o=o "\\\\"
+      else if (c=="\"") o=o "\\\""
+      else if (c=="\t") o=o "\\t"
+      else if (c ~ /[[:cntrl:]]/) { }
+      else o=o c
+    }
+    return o
+  }
   function parse(line,   F,L,key,val) {
     delete F
     L=line
