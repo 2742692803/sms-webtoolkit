@@ -654,6 +654,13 @@ public class MainActivity extends Activity {
         tip.setPadding(0, dp(2), 0, dp(8));
         form.addView(tip);
 
+        final CheckBox cShowIcon = new CheckBox(this);
+        cShowIcon.setText("在桌面显示应用图标（默认不显示）");
+        cShowIcon.setChecked(isLauncherIconVisible());
+        styleCheckBox(cShowIcon);
+        cShowIcon.setOnCheckedChangeListener((b, checked) -> setLauncherIconVisible(checked));
+        form.addView(cShowIcon);
+
         form.addView(label("桌面显示名称"));
         final EditText eName = input(prefs.getString("custom_name", "信息"));
         eName.setHint("例如：短信");
@@ -695,6 +702,32 @@ public class MainActivity extends Activity {
         appearanceDialog = dialog;
         dialog.setOnDismissListener(d -> { if (appearanceDialog == d) appearanceDialog = null; });
         dialog.show();
+    }
+
+    /** 桌面图标别名是否已启用（默认不显示，通过设置→应用管理→信息→打开进入应用） */
+    private boolean isLauncherIconVisible() {
+        try {
+            android.content.ComponentName cn =
+                    new android.content.ComponentName(this, getPackageName() + ".LauncherIcon");
+            return getPackageManager().getComponentEnabledSetting(cn)
+                    == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void setLauncherIconVisible(boolean show) {
+        try {
+            android.content.ComponentName cn =
+                    new android.content.ComponentName(this, getPackageName() + ".LauncherIcon");
+            getPackageManager().setComponentEnabledSetting(cn,
+                    show ? android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                         : android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    android.content.pm.PackageManager.DONT_KILL_APP);
+            toast(show ? "已开启桌面图标（桌面刷新后可见）" : "已隐藏桌面图标");
+        } catch (Exception e) {
+            toast("设置失败：" + e.getMessage());
+        }
     }
 
     private void updateIconPreview() {

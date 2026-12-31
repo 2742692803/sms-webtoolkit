@@ -78,6 +78,12 @@ adb install -r sms-webtoolkit-app.apk
 | 开机自启 | 写入/删除 `/data/adb/service.d/sms-webtoolkit.sh` |
 
 安全入口已合并进「⚙ 配置」面板：输入框 +「设置」设置自定义入口（3–64 位字母/数字/下划线/连字符），「随机入口」生成 10 位随机入口，「关闭入口」清空。仅未登录访问网页时需要，与 API Token 共存。
+## 桌面图标显示（默认隐藏）
+
+安装后**桌面不显示应用图标**：主入口只保留 `CATEGORY_INFO` 的隐藏 intent-filter，可通过系统 **设置 → 应用管理 → 信息 → 打开** 进入应用。
+
+在应用内 **「🎨 名称与图标」** 窗口中勾选 **「在桌面显示应用图标（默认不显示）」** 即可启用/隐藏桌面图标（通过 `PackageManager.setComponentEnabledSetting` 启用/禁用 `.LauncherIcon` 别名，桌面刷新后生效）。
+
 ## 自定义名称与图标
 
 点「🎨 名称与图标（桌面快捷方式）」：

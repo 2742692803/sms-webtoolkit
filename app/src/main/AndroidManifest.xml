@@ -31,11 +31,28 @@
             android:name=".MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden">
+            <!-- 不提供桌面 LAUNCHER 入口，仅保留 CATEGORY_INFO，
+                 使「设置 → 应用管理 → 信息 → 打开」可进入应用（getLaunchIntentForPackage） -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.INFO" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- 桌面图标：默认禁用（桌面不显示）；可在应用内「🎨 名称与图标」开启 -->
+        <activity-alias
+            android:name=".LauncherIcon"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:icon="@drawable/ic_launcher"
+            android:label="信息">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <service
             android:name=".WebToolkitService"
