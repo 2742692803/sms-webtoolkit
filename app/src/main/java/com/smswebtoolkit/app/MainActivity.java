@@ -532,8 +532,8 @@ public class MainActivity extends Activity {
     /* ==================== 初始化 ==================== */
 
     private void startInit() {
-        if (isPortOpen()) { refreshStatus(); return; }
         new Thread(() -> {
+            if (isPortOpen()) { refreshStatus(); return; }
             RootResult r = execRoot("id -u");
             rootOk = (r.code == 0 && "0".equals(r.out.trim()));
             setStatus(rootOk ? "✅ root 已授权，正在部署服务…"
