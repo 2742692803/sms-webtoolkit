@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
     private View floatingView = null;
     private ImageView iconPreviewView = null;
     private AlertDialog appearanceDialog = null;
+    private AlertDialog tokenDialog = null;
     private int bgColor, cardColor, textColor, mutedColor, okColor, warnColor, codeColor;
     private int btnBgColor, btnTextColor;
     private Boolean lastDark = null;
@@ -286,6 +287,15 @@ public class MainActivity extends Activity {
         row4.addView(btnAppearance, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(row4);
+
+        LinearLayout row5 = new LinearLayout(this);
+        row5.setOrientation(LinearLayout.HORIZONTAL);
+        row5.setGravity(Gravity.CENTER_VERTICAL);
+        row5.setPadding(0, dp(8), 0, 0);
+        Button btnToken = makeBtn("🔑 API Token 管理", v -> showTokenDialog());
+        row5.addView(btnToken, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(row5);
 
         content.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -637,6 +647,140 @@ public class MainActivity extends Activity {
             WebToolkitService.stop(this);
         }
         return ok;
+    }
+
+    /* ==================== API Token 管理（App 内） ==================== */
+
+    private String tokenFilePath() {
+        return dataDir() + "/.api_tokens";
+    }
+
+    private java.util.List<String> readApiTokens() {
+        java.util.List<String> list = new java.util.ArrayList<>();
+        String out = runCmd("cat " + shellQuote(tokenFilePath()) + " 2>/dev/null").out;
+        for (String line : out.split("\n")) {
+            String t = line.trim();
+            if (t.matches("[A-Za-z0-9_-]{16,128}") && !list.contains(t)) list.add(t);
+        }
+        return list;
+    }
+
+    private void writeApiTokens(java.util.List<String> tokens) {
+        StringBuilder sb = new StringBuilder();
+        for (String t : tokens) sb.append(t).append('\n');
+        runCmd("mkdir -p " + shellQuote(dataDir()) + " && printf '%s' " + shellQuote(sb.toString()) +
+                " > " + shellQuote(tokenFilePath()) + " && chmod 600 " + shellQuote(tokenFilePath()));
+    }
+
+    private void showTokenDialog() {
+        new Thread(() -> {
+            final java.util.List<String> tokens = readApiTokens();
+            final String ip = getLanIp();
+            ui.post(() -> renderTokenDialog(tokens, ip));
+        }, "sms-token").start();
+    }
+
+    private void renderTokenDialog(final java.util.List<String> tokens, String ip) {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(8));
+
+        TextView status = new TextView(this);
+        status.setTextSize(13);
+        status.setTextColor(textColor);
+        status.setText(tokens.isEmpty()
+                ? "暂无 API Token。点「随机生成」后，外部程序带 Token 调用 /api/* 即可（无需安全入口）。"
+                : "共 " + tokens.size() + " 个有效 Token（调用 /api/* 时带任一 Token，无需安全入口）：");
+        status.setPadding(0, dp(2), 0, dp(8));
+        box.addView(status);
+
+        String host = (ip == null || ip.isEmpty()) ? "127.0.0.1" : ip;
+        for (final String tok : tokens) {
+            final String cmd = "curl -H \"Authorization: Bearer " + tok + "\" \"http://" +
+                    host + ":" + port + "/api/sms?limit=1\"";
+
+            TextView tv = new TextView(this);
+            tv.setText(tok);
+            tv.setTextSize(12);
+            tv.setTextColor(textColor);
+            tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+            box.addView(tv);
+
+            TextView cmdView = new TextView(this);
+            cmdView.setText(cmd);
+            cmdView.setTextSize(11);
+            cmdView.setTextColor(codeColor);
+            box.addView(cmdView);
+
+            LinearLayout btns = new LinearLayout(this);
+            btns.setOrientation(LinearLayout.HORIZONTAL);
+            btns.setPadding(0, dp(4), 0, dp(10));
+            btns.addView(makeBtn("复制命令", v -> copyToClipboard(cmd)), btnParam());
+            btns.addView(makeBtn("删除", v -> deleteTokenAsync(tok)), btnParam());
+            box.addView(btns);
+        }
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, dp(8), 0, 0);
+        actions.addView(makeBtn("随机生成", v -> generateTokenAsync()), btnParam());
+        actions.addView(makeBtn("清空全部", v -> clearTokensAsync()), btnParam());
+        box.addView(actions);
+
+        sv.addView(box);
+        if (tokenDialog != null && tokenDialog.isShowing()) {
+            tokenDialog.setOnDismissListener(null);
+            tokenDialog.dismiss();
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("🔑 API Token")
+                .setView(sv)
+                .setNegativeButton("关闭", null)
+                .create();
+        styleDialog(dialog);
+        tokenDialog = dialog;
+        dialog.setOnDismissListener(d -> { if (tokenDialog == d) tokenDialog = null; });
+        dialog.show();
+    }
+
+    private void generateTokenAsync() {
+        new Thread(() -> {
+            java.util.List<String> next = readApiTokens();
+            next.add(randomHex(24));
+            writeApiTokens(next);
+            toast("已生成新 Token");
+            showTokenDialog();
+        }, "sms-token-add").start();
+    }
+
+    private void deleteTokenAsync(final String tok) {
+        new Thread(() -> {
+            java.util.List<String> next = readApiTokens();
+            next.remove(tok);
+            writeApiTokens(next);
+            toast("已删除 Token");
+            showTokenDialog();
+        }, "sms-token-del").start();
+    }
+
+    private void clearTokensAsync() {
+        new Thread(() -> {
+            writeApiTokens(new java.util.ArrayList<>());
+            toast("已清空全部 Token");
+            showTokenDialog();
+        }, "sms-token-clear").start();
+    }
+
+    private void copyToClipboard(String text) {
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("token", text));
+            toast("已复制");
+        } catch (Exception e) {
+            toast("复制失败");
+        }
     }
 
     /* ==================== 自定义名称与图标（桌面快捷方式） ==================== */

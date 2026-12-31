@@ -220,6 +220,7 @@ public class AppHttpServer {
     private static Resp json(String body) { return response(200, body); }
 
     private Resp route(Request req) {
+        loadTokens();   // App 内修改 Token 后立即生效，无需重启服务
         String entry = getEntry();
         boolean hasPrefix = !entry.isEmpty() &&
                 (req.path.equals("/" + entry) || req.path.startsWith("/" + entry + "/"));

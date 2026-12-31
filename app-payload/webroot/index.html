@@ -295,7 +295,6 @@
     <h1>📱 短信网页工具箱</h1>
     <span id="status">就绪</span>
     <div class="headActions">
-      <button id="tokenBtn" class="secondary">API Token</button>
       <button id="logoutBtn" class="dangerBtn">退出</button>
     </div>
   </header>
@@ -352,20 +351,6 @@
     </div>
   </main>
   <div class="foot">数据来源：content://sms（本机）</div>
-</div>
-
-<!-- ==================== API Token 弹窗 ==================== -->
-<div id="tokenModal" class="modalMask hidden">
-  <div class="modal" style="max-width:560px;max-height:85vh;overflow-y:auto;">
-    <h2>🔑 API Token</h2>
-    <div class="entryStatus" id="tokenStatus">加载中…</div>
-    <div id="tokenList"></div>
-    <div class="entryActions" style="margin-top:12px;">
-      <button type="button" id="tokenCreateBtn" class="secondary">随机生成</button>
-      <button type="button" id="tokenClearBtn" class="secondary">清空全部</button>
-    </div>
-    <div id="tokenMsg" class="msg"></div>
-  </div>
 </div>
 
 <!-- ==================== 短信详情弹窗 ==================== -->
@@ -768,96 +753,6 @@ $('searchBtn').addEventListener('click', load);
 $('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
 $('filter').addEventListener('change', load);
 $('limit').addEventListener('change', load);
-
-/* ==================== API Token 管理 ==================== */
-function openTokenModal() {
-  $('tokenMsg').textContent = '';
-  $('tokenModal').classList.remove('hidden');
-  refreshTokenStatus();
-}
-function closeTokenModal() { $('tokenModal').classList.add('hidden'); }
-$('tokenBtn').addEventListener('click', openTokenModal);
-$('tokenModal').addEventListener('click', e => {
-  if (e.target === $('tokenModal')) closeTokenModal();
-});
-
-function copyText(text) {
-  const ok = () => setMsg($('tokenMsg'), '✅ 命令已复制', 'ok');
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(ok).catch(() => fallbackCopy(text, ok));
-  } else fallbackCopy(text, ok);
-}
-function fallbackCopy(text, ok) {
-  const ta = document.createElement('textarea');
-  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-  document.body.appendChild(ta); ta.select();
-  try { document.execCommand('copy'); ok(); }
-  catch (_) { setMsg($('tokenMsg'), '请手动复制命令', 'err'); }
-  ta.remove();
-}
-
-async function refreshTokenStatus() {
-  try {
-    const { data } = await api('/api/token/status');
-    if (!data.ok) throw new Error(data.error || '获取失败');
-    const tokens = data.tokens || [];
-    // 跟随浏览器地址栏域名；仅回环地址时改用服务设备的局域网 IP
-    const h = (location.hostname || '').toLowerCase();
-    const isLoopback = h === 'localhost' || h.endsWith('.localhost') ||
-      h === '127.0.0.1' || /^127\./.test(h) || h === '::1' || h === '[::1]';
-    const base = (isLoopback && data.lanUrl) ? data.lanUrl : location.origin;
-    $('tokenStatus').innerHTML = tokens.length
-      ? '共 <b>' + tokens.length + '</b> 个有效 Token。调用 API 时带任一 Token，无需关心安全入口；可单独删除某个。'
-      : '暂无 Token。点「随机生成」后，外部程序带上 token 即可调用 API，无需安全入口前缀。';
-    const box = $('tokenList');
-    box.innerHTML = '';
-    tokens.forEach(t => {
-      const cmd = 'curl -H "Authorization: Bearer ' + t + '" "' +
-                  base + '/api/sms?limit=1"';
-      const item = document.createElement('div');
-      item.className = 'tokenItem';
-      item.innerHTML =
-        '<code>' + escapeHtml(t) + '</code>' +
-        '<div class="tokenCmd">' + escapeHtml(cmd) + '</div>' +
-        '<div class="tokenBtns">' +
-        '<button type="button" class="secondary" data-copy>复制命令</button>' +
-        '<button type="button" class="dangerBtn" data-del>删除</button>' +
-        '</div>';
-      item.querySelector('[data-copy]').addEventListener('click', () => copyText(cmd));
-      item.querySelector('[data-del]').addEventListener('click', () => deleteToken(t));
-      box.appendChild(item);
-    });
-  } catch (e) {
-    $('tokenStatus').textContent = '获取状态失败：' + e.message;
-    $('tokenList').innerHTML = '';
-  }
-}
-
-async function changeToken(action, token) {
-  const msg = $('tokenMsg');
-  setMsg(msg, '处理中…');
-  try {
-    const { data } = await api('/api/token/' + action, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token })
-    });
-    if (!data.ok) return setMsg(msg, data.error || '操作失败', 'err');
-    setMsg(msg, '✅ 已更新', 'ok');
-    await refreshTokenStatus();
-  } catch (e) {
-    setMsg(msg, e.message || '网络错误', 'err');
-  }
-}
-function deleteToken(token) {
-  if (!confirm('确定删除这个 Token？使用它的程序将立即失效。')) return;
-  changeToken('delete', token);
-}
-$('tokenCreateBtn').addEventListener('click', () => changeToken('create'));
-$('tokenClearBtn').addEventListener('click', () => {
-  if (!confirm('确定清空全部 Token？所有程序将立即失效。')) return;
-  changeToken('clear');
-});
 
 /* ==================== 启动 ==================== */
 (async function boot() {
