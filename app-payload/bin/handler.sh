@@ -16,7 +16,6 @@ mkdir -p "$DATA_DIR/sessions" 2>/dev/null
 chmod 700 "$DATA_DIR" 2>/dev/null
 
 load_config
-load_app_identity
 load_auth
 init_auth
 load_safe_entry

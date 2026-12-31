@@ -51,6 +51,8 @@ public class MainActivity extends Activity {
     private static final String ENTRY_FILE = DATA_DIR + "/.entry";
     private static final String AUTH_FILE = DATA_DIR + "/auth.conf";
     private static final String AUTOSTART_SH = "/data/adb/service.d/sms-webtoolkit.sh";
+    private static final int REQ_SMS_PERMISSION = 1001;
+    private static final int REQ_BATTERY_OPTIMIZATION = 1002;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView statusView;
@@ -75,7 +77,57 @@ public class MainActivity extends Activity {
         bindAll = prefs.getBoolean("bind_all", true);
         preferMode = prefs.getString("run_mode", "auto");
         buildUi();
-        startInit();
+        requestStartupPermissions();
+    }
+
+    /** 首次启动自动申请 READ_SMS 与电池优化白名单；之后直接启动服务 */
+    private void requestStartupPermissions() {
+        if (prefs.getBoolean("init_permissions_done", false)) {
+            startInit();
+            return;
+        }
+        prefs.edit().putBoolean("init_permissions_done", true).apply();
+        if (android.os.Build.VERSION.SDK_INT >= 23 &&
+                checkSelfPermission(android.Manifest.permission.READ_SMS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{ android.Manifest.permission.READ_SMS }, REQ_SMS_PERMISSION);
+        } else {
+            requestBatteryOptimization();
+        }
+    }
+
+    private void requestBatteryOptimization() {
+        if (android.os.Build.VERSION.SDK_INT < 23) { startInit(); return; }
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            startInit();
+            return;
+        }
+        try {
+            startActivityForResult(new Intent(
+                    android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.net.Uri.parse("package:" + getPackageName())), REQ_BATTERY_OPTIMIZATION);
+        } catch (Exception e) {
+            startInit();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_SMS_PERMISSION) {
+            refreshStatus();
+            requestBatteryOptimization();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_BATTERY_OPTIMIZATION) {
+            refreshStatus();
+            startInit();
+        }
     }
 
     private void initThemeColors() {
@@ -170,6 +222,7 @@ public class MainActivity extends Activity {
         row3.setGravity(Gravity.CENTER_VERTICAL);
         row3.setPadding(0, dp(8), 0, 0);
         row3.addView(makeBtn("🔄 运行模式（root / 免 root）", v -> showModeDialog()), btnParam());
+        row3.addView(makeBtn("🛡 权限", v -> showPermissionsDialog()), btnParam());
         card.addView(row3);
 
         content.addView(card, new LinearLayout.LayoutParams(
@@ -297,7 +350,6 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             final boolean running = isPortOpen();
             final String mode = runCmd("cat " + dataDir() + "/query_mode 2>/dev/null").out.trim();
-            final boolean isDefault = isDefaultSmsApp();
             ui.post(() -> {
                 statusView.setText(running
                         ? (rootOk ? "✅ root 已授权 · 服务运行中" : "✅ 普通应用权限 · 服务运行中")
@@ -310,7 +362,6 @@ public class MainActivity extends Activity {
                         "\n运行模式：" + ("app".equals(preferMode) ? "强制免 root（App UID）"
                                 : "root".equals(preferMode) ? "强制 root" :
                                 "自动（当前：" + (useRoot() ? "root" : "免 root") + "）") +
-                        "\n默认短信 App：" + (isDefault ? "是" : "否") +
                         "\n短信查询模式：" + (mode.isEmpty() ? "未查询"
                                 : "app".equals(mode) ? "普通应用权限" : mode));
             });
@@ -334,16 +385,113 @@ public class MainActivity extends Activity {
         }, "sms-open").start();
     }
 
-    private boolean isDefaultSmsApp() {
-        try {
-            android.app.role.RoleManager rm =
-                    (android.app.role.RoleManager) getSystemService(Context.ROLE_SERVICE);
-            if (rm != null && rm.isRoleHeld(android.app.role.RoleManager.ROLE_SMS)) return true;
-        } catch (Exception ignored) {}
-        return execApp("cmd role get-role-holders android.app.role.SMS").out.trim()
-                .equals(getPackageName())
-                || getPackageName().equals(android.provider.Settings.Secure.getString(
-                        getContentResolver(), "sms_default_application"));
+    /* ==================== 权限检查与授权 ==================== */
+
+    private boolean hasSmsPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 23) return true;
+        return checkSelfPermission(android.Manifest.permission.READ_SMS)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean ignoresBatteryOptimization() {
+        if (android.os.Build.VERSION.SDK_INT < 23) return true;
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private void checkRootAsync(final Runnable done) {
+        new Thread(() -> {
+            rootOk = "0".equals(execRoot("id -u").out.trim());
+            ui.post(done);
+        }, "sms-root-check").start();
+    }
+
+    private void showPermissionsDialog() {
+        checkRootAsync(this::renderPermissionsDialog);
+    }
+
+    private void renderPermissionsDialog() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16), dp(8), dp(16), dp(8));
+
+        TextView hint = new TextView(this);
+        hint.setText("点条目可申请或跳转系统设置授权；root 与免 root 模式所需权限不同。");
+        hint.setTextColor(mutedColor);
+        hint.setTextSize(12);
+        hint.setPadding(0, dp(2), 0, dp(10));
+        box.addView(hint);
+
+        box.addView(permRow("读取短信（READ_SMS）",
+                "免 root 模式查询短信必需；root 模式不需要",
+                hasSmsPermission(), v -> {
+                    if (android.os.Build.VERSION.SDK_INT >= 23 &&
+                            checkSelfPermission(android.Manifest.permission.READ_SMS)
+                                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{ android.Manifest.permission.READ_SMS }, REQ_SMS_PERMISSION);
+                    }
+                }));
+
+        box.addView(permRow("忽略电池优化（后台常驻）",
+                "避免系统冻结守护进程，保证网页与 API 随时可用",
+                ignoresBatteryOptimization(), v -> requestBatteryOptimization()));
+
+        box.addView(permRow("Root 授权（su）",
+                "root 模式部署守护进程与静默发送短信必需；免 root 模式不需要",
+                rootOk, v -> checkRootAsync(this::renderPermissionsDialog)));
+
+        // 一键申请全部
+        Button btnAll = makeBtn("一键申请全部", v -> {
+            if (!hasSmsPermission() && android.os.Build.VERSION.SDK_INT >= 23) {
+                requestPermissions(new String[]{ android.Manifest.permission.READ_SMS }, REQ_SMS_PERMISSION);
+            } else {
+                if (!rootOk) execRoot("id -u");
+                requestBatteryOptimization();
+            }
+        });
+        btnAll.setPadding(dp(10), dp(8), dp(10), dp(8));
+        box.addView(btnAll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        sv.addView(box);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("🛡 权限管理")
+                .setView(sv)
+                .setPositiveButton("完成", null)
+                .create();
+        styleDialog(dialog);
+        dialog.show();
+    }
+
+    private LinearLayout permRow(String title, String desc, boolean granted, View.OnClickListener onClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(10), dp(10), dp(10));
+
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(14);
+        t.setTextColor(textColor);
+        TextView d = new TextView(this);
+        d.setText(desc);
+        d.setTextSize(11);
+        d.setTextColor(mutedColor);
+        text.addView(t);
+        text.addView(d);
+        row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView state = new TextView(this);
+        state.setText(granted ? "✅ 已授权" : "❌ 未授权 · 点击申请");
+        state.setTextSize(12);
+        state.setTextColor(granted ? okColor : warnColor);
+        state.setPadding(dp(8), 0, 0, 0);
+        row.addView(state);
+        row.setOnClickListener(onClick);
+        return row;
     }
 
     /** 运行模式切换弹窗 */
@@ -384,6 +532,7 @@ public class MainActivity extends Activity {
     /* ==================== 初始化 ==================== */
 
     private void startInit() {
+        if (isPortOpen()) { refreshStatus(); return; }
         new Thread(() -> {
             RootResult r = execRoot("id -u");
             rootOk = (r.code == 0 && "0".equals(r.out.trim()));
@@ -409,9 +558,6 @@ public class MainActivity extends Activity {
                     "mkdir -p " + DATA_DIR + " && " +
                     "cp -r " + shellQuote(payload) + "/. " + DATA_DIR + "/ && " +
                     "chmod 755 " + DATA_DIR + "/bin/*.sh && " +
-                    "printf '%s' " + shellQuote("APP_PKG=" + getPackageName() +
-                            "\nAPP_UID=" + android.os.Process.myUid() + "\n") +
-                    " > " + DATA_DIR + "/app_identity.conf && chmod 600 " + DATA_DIR + "/app_identity.conf && " +
                     "sh " + STOP_SH + " >/dev/null 2>&1; " +
                     "sh " + START_SH;
             RootResult dep = runCmd(deploy);

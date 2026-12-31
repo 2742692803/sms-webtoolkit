@@ -6,8 +6,13 @@
 
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34" />
 
-    <!-- 仅访问本机 127.0.0.1 的 Web 服务；短信读写由 root 守护进程完成 -->
+    <!-- 访问本机 127.0.0.1 的 Web 服务 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 免 root 模式用普通应用权限查询短信 -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- 首次启动申请加入电池优化白名单，保证守护进程常驻 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:label="短信网页工具箱"
