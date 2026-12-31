@@ -234,7 +234,7 @@ public class MainActivity extends Activity {
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
 
         TextView title = new TextView(this);
-        title.setText("📱 短信网页工具箱");
+        title.setText("📱 信息");
         title.setTextSize(18);
         title.setTextColor(textColor);
         card.addView(title);
@@ -655,7 +655,7 @@ public class MainActivity extends Activity {
         form.addView(tip);
 
         form.addView(label("桌面显示名称"));
-        final EditText eName = input(prefs.getString("custom_name", "短信网页工具箱"));
+        final EditText eName = input(prefs.getString("custom_name", "信息"));
         eName.setHint("例如：短信");
         form.addView(eName);
 

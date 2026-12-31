@@ -40,7 +40,7 @@ public class WebToolkitService extends Service {
             if (nm != null) {
                 NotificationChannel ch = new NotificationChannel(
                         CHANNEL_ID, "Web 服务", NotificationManager.IMPORTANCE_LOW);
-                ch.setDescription("短信网页工具箱本地服务运行状态");
+                ch.setDescription("信息本地服务运行状态");
                 ch.setShowBadge(false);
                 nm.createNotificationChannel(ch);
             }
@@ -55,7 +55,7 @@ public class WebToolkitService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         b.setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle("短信网页工具箱")
+                .setContentTitle("信息")
                 .setContentText("Web 服务运行中（点击返回应用）")
                 .setContentIntent(pi)
                 .setOngoing(true);
