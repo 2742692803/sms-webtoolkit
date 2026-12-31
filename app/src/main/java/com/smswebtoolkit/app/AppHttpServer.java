@@ -48,6 +48,7 @@ public class AppHttpServer {
     private final SimpleDateFormat dateFmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
     private volatile boolean running = false;
     private ServerSocket serverSocket;
+    private volatile String cachedIndex;
 
     public AppHttpServer(Context context, int port, File dataDir, boolean bindAll) {
         this.context = context;
@@ -61,10 +62,13 @@ public class AppHttpServer {
             String host = bindAll ? "0.0.0.0" : "127.0.0.1";
             ServerSocket ss = new ServerSocket(port, 20, InetAddress.getByName(host));
             ss.setReuseAddress(true);
-            log("listening on " + host + ":" + port);
             serverSocket = ss;
             running = true;
             loadTokens();
+            cachedIndex = loadIndexHtml();
+            for (int i = 0; i < 2; i++) pool.execute(() -> {});
+            log("listening on " + host + ":" + port + ", index=" +
+                    (cachedIndex == null ? "missing" : cachedIndex.length() + " chars"));
             pool.execute(() -> {
                 while (running) {
                     try {
@@ -106,7 +110,7 @@ public class AppHttpServer {
 
     private void handle(Socket client) {
         try (Socket sock = client) {
-            sock.setSoTimeout(10000);
+            sock.setSoTimeout(4000);
             BufferedReader reader = new BufferedReader(
                     new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
             String line = reader.readLine();
@@ -268,8 +272,8 @@ public class AppHttpServer {
 
     /* ==================== 业务 ==================== */
 
-    private Resp serveIndex(boolean hasPrefix) {
-        String html = null;
+    /** 服务启动时解压一次首页，之后复用缓存，避免每次登录都读 APK 压缩包 */
+    private String loadIndexHtml() {
         try (ZipInputStream zis = new ZipInputStream(context.getAssets().open("payload.zip"))) {
             ZipEntry e;
             while ((e = zis.getNextEntry()) != null) {
@@ -278,11 +282,16 @@ public class AppHttpServer {
                     byte[] buf = new byte[8192];
                     int n;
                     while ((n = zis.read(buf)) > 0) bos.write(buf, 0, n);
-                    html = new String(bos.toByteArray(), StandardCharsets.UTF_8);
-                    break;
+                    return new String(bos.toByteArray(), StandardCharsets.UTF_8);
                 }
             }
         } catch (Exception ignored) {}
+        return null;
+    }
+
+    private Resp serveIndex(boolean hasPrefix) {
+        String html = cachedIndex;
+        if (html == null) html = loadIndexHtml();
         if (html == null) return response(500, "页面文件缺失", "", "text/plain; charset=utf-8");
         String entry = getEntry();
         String apiEntry = hasPrefix ? "/" + entry : "";
