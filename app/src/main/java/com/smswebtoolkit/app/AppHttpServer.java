@@ -72,6 +72,7 @@ public class AppHttpServer {
                 // 预热 SecureRandom：Android 上首次 nextBytes 可能阻塞数秒，
                 // 若不提前触发，用户第一次登录会明显卡顿
                 randomToken();
+                try { MessageDigest.getInstance("SHA-256").digest(new byte[]{1}); } catch (Exception ignored) {}
                 long t1 = System.currentTimeMillis();
                 cachedIndex = loadIndexHtml();
                 if (sCachedIndex == null) sCachedIndex = cachedIndex;
@@ -167,12 +168,15 @@ public class AppHttpServer {
                 }
                 body = new String(buf, 0, off);
             }
-            log("REQ " + method + " " + path + " @" + System.currentTimeMillis());
+            long t0 = System.currentTimeMillis();
+            log("REQ " + method + " " + path);
             Resp resp = route(new Request(method, path, query, headers, body));
             OutputStream out = sock.getOutputStream();
             out.write(resp.head.getBytes(StandardCharsets.UTF_8));
             out.write(resp.body.getBytes(StandardCharsets.UTF_8));
             out.flush();
+            log("DONE " + method + " " + path + " " + (System.currentTimeMillis() - t0) +
+                    "ms len=" + resp.body.length());
         } catch (Exception e) {
             log("ERR " + e);
             try {
