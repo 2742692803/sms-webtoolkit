@@ -569,8 +569,13 @@ public class MainActivity extends Activity {
             ok = dep.code == 0 || dep.out.contains("已启动");
             if (!ok) setStatus("❌ 部署失败: " + firstLine(dep.out));
         } else {
+            File d = new File(dataDir());
+            if (!d.exists() && !d.mkdirs()) {
+                setStatus("❌ 无法创建私有数据目录 " + d);
+                return false;
+            }
             stopCurrentServiceSilently();
-            appServer = new AppHttpServer(this, port, new File(dataDir()), bindAll);
+            appServer = new AppHttpServer(this, port, d, bindAll);
             ok = appServer.start();
             if (!ok) setStatus("❌ 无法监听 " + port + " 端口");
         }

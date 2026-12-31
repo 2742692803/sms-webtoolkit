@@ -68,9 +68,16 @@ public class AppHttpServer {
             loadTokens();
             // 进程内只解压一次首页，且异步预热，不阻塞端口监听
             pool.execute(() -> {
+                long t0 = System.currentTimeMillis();
+                // 预热 SecureRandom：Android 上首次 nextBytes 可能阻塞数秒，
+                // 若不提前触发，用户第一次登录会明显卡顿
+                randomToken();
+                long t1 = System.currentTimeMillis();
                 cachedIndex = loadIndexHtml();
                 if (sCachedIndex == null) sCachedIndex = cachedIndex;
-                log("index ready, " + (cachedIndex == null ? "missing" : cachedIndex.length() + " chars"));
+                log("warmup: secureRandom=" + (t1 - t0) + "ms, index=" +
+                        (cachedIndex == null ? "missing" : cachedIndex.length() + " chars") +
+                        ", total=" + (System.currentTimeMillis() - t0) + "ms");
             });
             for (int i = 0; i < 2; i++) pool.execute(() -> {});
             log("listening on " + host + ":" + port + ", index=" +
@@ -160,7 +167,7 @@ public class AppHttpServer {
                 }
                 body = new String(buf, 0, off);
             }
-            log("REQ " + method + " " + path);
+            log("REQ " + method + " " + path + " @" + System.currentTimeMillis());
             Resp resp = route(new Request(method, path, query, headers, body));
             OutputStream out = sock.getOutputStream();
             out.write(resp.head.getBytes(StandardCharsets.UTF_8));
