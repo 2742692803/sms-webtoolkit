@@ -48,6 +48,7 @@ public class AppHttpServer {
     private final SimpleDateFormat dateFmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
     private volatile boolean running = false;
     private ServerSocket serverSocket;
+    private static volatile String sCachedIndex;
     private volatile String cachedIndex;
 
     public AppHttpServer(Context context, int port, File dataDir, boolean bindAll) {
@@ -65,7 +66,12 @@ public class AppHttpServer {
             serverSocket = ss;
             running = true;
             loadTokens();
-            cachedIndex = loadIndexHtml();
+            // 进程内只解压一次首页，且异步预热，不阻塞端口监听
+            pool.execute(() -> {
+                cachedIndex = loadIndexHtml();
+                if (sCachedIndex == null) sCachedIndex = cachedIndex;
+                log("index ready, " + (cachedIndex == null ? "missing" : cachedIndex.length() + " chars"));
+            });
             for (int i = 0; i < 2; i++) pool.execute(() -> {});
             log("listening on " + host + ":" + port + ", index=" +
                     (cachedIndex == null ? "missing" : cachedIndex.length() + " chars"));
@@ -291,7 +297,12 @@ public class AppHttpServer {
 
     private Resp serveIndex(boolean hasPrefix) {
         String html = cachedIndex;
-        if (html == null) html = loadIndexHtml();
+        if (html == null) html = sCachedIndex;
+        if (html == null) {
+            html = loadIndexHtml();
+            cachedIndex = html;
+            sCachedIndex = html;
+        }
         if (html == null) return response(500, "页面文件缺失", "", "text/plain; charset=utf-8");
         String entry = getEntry();
         String apiEntry = hasPrefix ? "/" + entry : "";

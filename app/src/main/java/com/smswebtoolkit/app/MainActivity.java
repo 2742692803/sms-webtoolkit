@@ -877,9 +877,14 @@ public class MainActivity extends Activity {
 
     private void startService() {
         new Thread(() -> {
-            RootResult r = execRoot("id -u");
-            rootOk = (r.code == 0 && "0".equals(r.out.trim()));
-            if (!rootOk) toast("将以普通应用权限启动测试服务");
+            // 免 root 模式不调用 su，避免首次触发 root 授权弹窗导致启动阻塞
+            if ("app".equals(preferMode)) {
+                rootOk = false;
+            } else {
+                RootResult r = execSuWithTimeout("id -u", 2500);
+                rootOk = (r.code == 0 && "0".equals(r.out.trim()));
+                if (!rootOk) toast("将以普通应用权限启动测试服务");
+            }
             if (isPortOpen()) {
                 toast("服务已在运行");
                 refreshStatus();
@@ -965,6 +970,36 @@ public class MainActivity extends Activity {
 
     private RootResult execRoot(String command) {
         return execPb(makePb(command, true, DATA_DIR));
+    }
+
+    /** 带超时的 su 检测，避免首次授权弹窗无限等待 */
+    private static RootResult execSuWithTimeout(String command, int timeoutMs) {
+        try {
+            ProcessBuilder pb = new ProcessBuilder("su", "-c", command);
+            pb.redirectErrorStream(true);
+            final Process p = pb.start();
+            final StringBuilder sb = new StringBuilder();
+            final Thread reader = new Thread(() -> {
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(p.getInputStream(), "UTF-8"))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        if (sb.length() > 0) sb.append('\n');
+                        sb.append(line);
+                    }
+                } catch (Exception ignored) {}
+            });
+            reader.setDaemon(true);
+            reader.start();
+            if (!p.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                p.destroy();
+                return new RootResult(-1, "su 授权超时");
+            }
+            reader.join(500);
+            return new RootResult(p.exitValue(), sb.toString());
+        } catch (Exception e) {
+            return new RootResult(-1, e.getMessage() == null ? "执行异常" : e.getMessage());
+        }
     }
 
     private static ProcessBuilder makePb(String command, boolean asRoot, String dd) {
