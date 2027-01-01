@@ -98,7 +98,24 @@ public class MainActivity extends Activity {
         bindAll = prefs.getBoolean("bind_all", true);
         preferMode = prefs.getString("run_mode", "auto");
         buildUi();
+        // 进程被杀重建后 rootOk 复位；提前探测 su，使状态显示、dataDir() 与真实模式一致
+        detectRootAsync();
         requestStartupPermissions();
+    }
+
+    /** 后台探测 su 授权状态（强制免 root 模式不调用 su），完成后刷新状态 */
+    private void detectRootAsync() {
+        if ("app".equals(preferMode)) {
+            rootOk = false;
+            return;
+        }
+        new Thread(() -> {
+            RootResult r = execSuWithTimeout("id -u", 2500);
+            rootOk = (r.code == 0 && "0".equals(r.out.trim()));
+            ui.post(() -> {
+                if (statusView != null) refreshStatus();
+            });
+        }, "sms-root-detect").start();
     }
 
     /** 首次启动自动申请 READ_SMS 与电池优化白名单（是否启动服务只由「进入应用自动启动服务」开关控制） */
