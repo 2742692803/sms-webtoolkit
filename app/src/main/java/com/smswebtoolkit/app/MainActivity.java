@@ -1685,13 +1685,24 @@ public class MainActivity extends Activity {
         manualStopped = true;
         needAutoStartOnEnter = false;
         setStatus("⏳ 停止服务…");
-        if (useRoot()) {
-            runAsync("sh " + STOP_SH, "⏹ 服务已停止", () -> refreshStatus());
-        } else {
+        new Thread(() -> {
+            // 进程被系统重建后 rootOk 会复位为 false；若直接按 useRoot() 判断，
+            // 会误走免 root 分支而无法终止 root 守护进程。先重新探测 root 再停止。
+            if (!"app".equals(preferMode)) {
+                RootResult r = execSuWithTimeout("id -u", 2500);
+                rootOk = (r.code == 0 && "0".equals(r.out.trim()));
+            }
+            if (rootOk) {
+                runCmd("sh " + STOP_SH + " >/dev/null 2>&1");
+            }
+            // 同时清理免 root 侧残留（AppHttpServer / 前台服务 / 透明悬浮窗 / 私有 nc）
             stopCurrentServiceSilently();
-            setStatus("⏹ 服务已停止");
-            refreshStatus();
-        }
+            WebToolkitService.stop(this);
+            ui.post(() -> {
+                setStatus("⏹ 服务已停止");
+                refreshStatus();
+            });
+        }, "sms-stop").start();
     }
 
     private void showLog() {
