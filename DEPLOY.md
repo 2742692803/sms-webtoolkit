@@ -9,11 +9,11 @@ SMS WebToolkit 零依赖，无需 `npm install`，直接用 Node 运行即可。
 | 版本 | 适合 | 下载 |
 |------|------|------|
 | **PC 版**（本仓库） | 电脑上跑，用 adb 连手机 | `git clone` 本仓库 |
-| **Android 安装版** | 手机上跑，需 root，**不需要电脑** | [**下载 APK**](https://github.com/2742692803/sms-webtoolkit/releases/download/v2.0.4/sms-webtoolkit-app.apk) |
+| **Android 安装版** | 手机上跑，需 root，**不需要电脑** | [**下载 APK**](https://github.com/2742692803/sms-webtoolkit/releases/download/v2.0.5/sms-webtoolkit-app.apk) |
 
 ### Android 安装版步骤
 
-1. 在 [Releases 页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 [`sms-webtoolkit-app.apk`](https://github.com/2742692803/sms-webtoolkit/releases/download/v2.0.4/sms-webtoolkit-app.apk)（或本地 `./build-app.sh` 构建）
+1. 在 [Releases 页面](https://github.com/2742692803/sms-webtoolkit/releases) 下载 [`sms-webtoolkit-app.apk`](https://github.com/2742692803/sms-webtoolkit/releases/download/v2.0.5/sms-webtoolkit-app.apk)（或本地 `./build-app.sh` 构建）
 2. 安装并打开 App，点「启动/重启」时允许 root 授权（Magisk / KernelSU / APatch）
 3. 点「🌐 浏览器打开」或访问 `http://<手机IP>:8080`，默认密码 `123456`
 
