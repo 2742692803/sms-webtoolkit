@@ -24,7 +24,7 @@ APK 安装
 
 ## 前提
 
-- **无 root 也能安装并进入 App**，可查看说明并修改/保存配置；但要启动守护进程、查询和发送短信，设备需已 root（Magisk / KernelSU / APatch，能提供 `su`）
+- **免 root 模式**：以普通应用权限查询短信（ContentResolver）、发送短信（系统 SmsManager，需在「🛡 权限」授予 SEND_SMS）；root 模式部署守护进程与静默发送（需 `su`）
 - 手机上允许 `su` 授权弹窗（首次打开 App 时点允许）
 - 守护进程默认监听 `0.0.0.0:8080`
 
