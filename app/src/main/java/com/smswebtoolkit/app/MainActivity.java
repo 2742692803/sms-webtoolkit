@@ -1289,7 +1289,7 @@ public class MainActivity extends Activity {
                         eUser.getText().toString().trim(),
                         ePass.getText().toString(),
                         eTo.getText().toString().trim(),
-                        eKw.getText().toString().trim()))
+                        eKw.getText().toString().trim(), false))
                 .setNegativeButton("取消", null)
                 .setNeutralButton("发送测试邮件", (d, w) -> saveEmailForward(
                         cEnable.isChecked(),
@@ -1299,7 +1299,7 @@ public class MainActivity extends Activity {
                         eUser.getText().toString().trim(),
                         ePass.getText().toString(),
                         eTo.getText().toString().trim(),
-                        eKw.getText().toString().trim()))
+                        eKw.getText().toString().trim(), true))
                 .create();
         styleDialog(dialog);
         dialog.show();
@@ -1313,7 +1313,7 @@ public class MainActivity extends Activity {
                     eUser.getText().toString().trim(),
                     ePass.getText().toString(),
                     eTo.getText().toString().trim(),
-                    eKw.getText().toString().trim());
+                    eKw.getText().toString().trim(), true);
             sendTestEmail();
         });
         emailFwdDialog = dialog;
@@ -1321,7 +1321,7 @@ public class MainActivity extends Activity {
 
     private void saveEmailForward(boolean enabled, String host, String portStr,
                                   boolean ssl, String user, String pass,
-                                  String to, String keyword) {
+                                  String to, String keyword, boolean silent) {
         int port;
         try {
             port = Integer.parseInt(portStr);
@@ -1339,7 +1339,7 @@ public class MainActivity extends Activity {
                 .putString("email_fwd_to", to)
                 .putString("email_fwd_keyword", keyword)
                 .apply();
-        toast(enabled ? "邮箱转发已启用并保存" : "邮箱转发已关闭并保存");
+        if (!silent) toast(enabled ? "邮箱转发已启用并保存" : "邮箱转发已关闭并保存");
     }
 
     private void sendTestEmail() {
