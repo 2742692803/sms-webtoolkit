@@ -125,7 +125,8 @@ public class AppHttpServer {
     }
 
     private void handle(Socket client) {
-        try (Socket sock = client) {
+        final Socket sock = client;
+        try {
             BufferedReader reader = new BufferedReader(
                     new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
             OutputStream out = sock.getOutputStream();
@@ -175,7 +176,14 @@ public class AppHttpServer {
                     body = new String(buf, 0, off);
                 }
                 long t0 = System.currentTimeMillis();
-                Resp resp = route(new Request(method, path, query, headers, body));
+                Resp resp;
+                try {
+                    resp = route(new Request(method, path, query, headers, body));
+                } catch (Throwable t) {
+                    // 任何路由异常都必须返回响应，否则浏览器只会看到连接中断（Failed to fetch）
+                    log("ROUTE-ERR " + path + ": " + t);
+                    resp = response(500, "{\"ok\":false,\"error\":\"服务内部错误: " + j(String.valueOf(t)) + "\"}");
+                }
                 out.write(resp.head.getBytes(StandardCharsets.UTF_8));
                 out.write(resp.body.getBytes(StandardCharsets.UTF_8));
                 out.flush();
@@ -189,12 +197,14 @@ public class AppHttpServer {
             String msg = String.valueOf(e.getMessage());
             if (!msg.contains("Read timed out") && !msg.contains("Broken pipe")) log("ERR " + e);
             try {
-                OutputStream out = client.getOutputStream();
+                OutputStream out = sock.getOutputStream();
                 Resp resp = response(500, "{\"ok\":false,\"error\":\"HTTP 服务异常: " + j(msg) + "\"}");
                 out.write(resp.head.getBytes(StandardCharsets.UTF_8));
                 out.write(resp.body.getBytes(StandardCharsets.UTF_8));
                 out.flush();
             } catch (Exception ignored) {}
+        } finally {
+            try { sock.close(); } catch (Exception ignored) {}
         }
     }
 
@@ -465,8 +475,12 @@ public class AppHttpServer {
         if (android.os.Build.VERSION.SDK_INT >= 31) {
             flags |= android.app.PendingIntent.FLAG_MUTABLE;
         }
-        android.app.PendingIntent sentIntent =
-                android.app.PendingIntent.getBroadcast(context, requestCode, sent, flags);
+        android.app.PendingIntent sentIntent;
+        try {
+            sentIntent = android.app.PendingIntent.getBroadcast(context, requestCode, sent, flags);
+        } catch (Exception e) {
+            return json("{\"ok\":false,\"error\":\"创建发送回执失败: " + e.getMessage() + "\"}");
+        }
 
         final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
         final int[] resultCode = { -1 };
