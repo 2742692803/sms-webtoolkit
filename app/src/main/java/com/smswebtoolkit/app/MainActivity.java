@@ -79,6 +79,11 @@ public class MainActivity extends Activity {
 
     private int port = 8080;
     private boolean bindAll = true;
+    /** 进入应用（首次进入或从后台回到前台）时触发一次自动启动检查 */
+    private boolean needAutoStartOnEnter = true;
+    /** 防止自动启动线程与其它自动启动逻辑并发重复启动 */
+    private final java.util.concurrent.atomic.AtomicBoolean autoStarting =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -136,12 +141,17 @@ public class MainActivity extends Activity {
     /** 仅在已获得 root 且用户勾选「开机自启（root）」时进入应用自动启动服务 */
     private void startIfAutoStartAllowed() {
         if (!prefs.getBoolean("autostart", false)) return;
+        if (!autoStarting.compareAndSet(false, true)) return;
         new Thread(() -> {
-            rootOk = "0".equals(execRoot("id -u").out.trim());
-            if (!rootOk) return;
-            if (isPortOpen()) { refreshStatus(); return; }
-            setStatus("⏳ 自动启动 root 服务…");
-            if (deployAndStart()) refreshStatus();
+            try {
+                rootOk = "0".equals(execRoot("id -u").out.trim());
+                if (!rootOk) return;
+                if (isPortOpen()) { refreshStatus(); return; }
+                setStatus("⏳ 自动启动 root 服务…");
+                if (deployAndStart()) refreshStatus();
+            } finally {
+                autoStarting.set(false);
+            }
         }, "sms-autostart").start();
     }
 
@@ -217,6 +227,37 @@ public class MainActivity extends Activity {
         }
         if (statusView != null) refreshStatus();
         applyRecentsVisibility();
+        maybeAutoStartServiceOnEnter();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // 从后台重新回到前台（再次进入应用）时重新触发自动启动检查
+        needAutoStartOnEnter = true;
+    }
+
+    /** 配置项「进入应用自动启动服务」（默认关闭）：进入应用时若服务未运行则自动启动 */
+    private void maybeAutoStartServiceOnEnter() {
+        if (!needAutoStartOnEnter) return;
+        needAutoStartOnEnter = false;
+        if (!prefs.getBoolean("auto_start_on_enter", false)) return;
+        if (!autoStarting.compareAndSet(false, true)) return;
+        new Thread(() -> {
+            try {
+                if ("app".equals(preferMode)) {
+                    rootOk = false;
+                } else {
+                    RootResult r = execSuWithTimeout("id -u", 2500);
+                    rootOk = (r.code == 0 && "0".equals(r.out.trim()));
+                }
+                if (isPortOpen()) { refreshStatus(); return; }
+                setStatus("⏳ 自动启动服务…");
+                if (deployAndStart()) refreshStatus();
+            } finally {
+                autoStarting.set(false);
+            }
+        }, "sms-auto-enter").start();
     }
 
     /** 配置：从应用划出到桌面后，是否在后台（最近任务）中显示本应用 */
@@ -1187,6 +1228,11 @@ public class MainActivity extends Activity {
         cHideRecents.setChecked(prefs.getBoolean("hide_from_recents", false));
         styleCheckBox(cHideRecents);
 
+        CheckBox cAutoEnter = new CheckBox(this);
+        cAutoEnter.setText("进入应用自动启动服务（默认关闭）");
+        cAutoEnter.setChecked(prefs.getBoolean("auto_start_on_enter", false));
+        styleCheckBox(cAutoEnter);
+
         form.addView(tPort); form.addView(ePort);
         form.addView(cBind);
         form.addView(tPwd); form.addView(ePwd);
@@ -1194,6 +1240,7 @@ public class MainActivity extends Activity {
         form.addView(cAuto);
         form.addView(cKeep);
         form.addView(cHideRecents);
+        form.addView(cAutoEnter);
         sv.addView(form);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -1205,7 +1252,8 @@ public class MainActivity extends Activity {
                         ePwd.getText().toString(),
                         cAuto.isChecked(),
                         cKeep.isChecked(),
-                        cHideRecents.isChecked()))
+                        cHideRecents.isChecked(),
+                        cAutoEnter.isChecked()))
                 .setNegativeButton("取消", null)
                 .create();
         styleDialog(dialog);
@@ -1231,7 +1279,8 @@ public class MainActivity extends Activity {
 
     private void saveConfig(final String portStr, final boolean bindAllVal,
                             final String newPwd, final boolean autostart,
-                            final boolean keepOverlay, final boolean hideRecents) {
+                            final boolean keepOverlay, final boolean hideRecents,
+                            final boolean autoStartOnEnter) {
         int newPort;
         try {
             newPort = Integer.parseInt(portStr);
@@ -1252,6 +1301,7 @@ public class MainActivity extends Activity {
                 .putBoolean("autostart", autostart)
                 .putBoolean("keep_alive_overlay", keepOverlay)
                 .putBoolean("hide_from_recents", hideRecents)
+                .putBoolean("auto_start_on_enter", autoStartOnEnter)
                 .apply();
         applyRecentsVisibility();
         if (!keepOverlay) {
