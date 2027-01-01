@@ -389,6 +389,21 @@
           <div id="connectMsg" class="msg"></div>
           <div class="sendWarn">手机端需先执行 <code>adb tcpip 5555</code>；连接后请在上方列表点「使用」进入该设备。</div>
         </form>
+
+        <div class="divider">📡 无线调试（Android 11+，免 USB）</div>
+        <div style="display:flex;gap:10px;align-items:flex-end;">
+          <div class="f-btn">
+            <button type="button" id="wifiScanBtn">🔍 扫描设备</button>
+          </div>
+          <div class="f-btn">
+            <button type="button" id="wifiPairBtn" class="secondary">🔐 手动配对</button>
+          </div>
+          <span style="font-size:12px;color:var(--muted);flex:1;line-height:1.5;">
+            手机 → 开发者选项 → <b>无线调试</b> 开启即可被扫描；配对码在「使用配对码配对设备」页显示（约 30 秒有效）
+          </span>
+        </div>
+        <div id="wifiScanList" class="devList" style="margin-top:10px;"></div>
+        <div id="wifiScanMsg" class="msg"></div>
       </div>
     </section>
 
@@ -446,6 +461,25 @@
 </div>
 
 <!-- ==================== 改密码弹窗 ==================== -->
+<div id="pairModal" class="modalMask hidden">
+  <div class="modal">
+    <h2>🔐 无线调试配对</h2>
+    <div class="field">
+      <label for="pairHost">配对地址（手机「使用配对码配对设备」页显示的 IP:端口）</label>
+      <input id="pairHost" type="text" placeholder="192.168.1.100:43567" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="pairCode">配对码（同页显示的 6 位数字）</label>
+      <input id="pairCode" type="text" placeholder="123456" maxlength="6" inputmode="numeric" autocomplete="off">
+    </div>
+    <div id="pairMsg" class="msg"></div>
+    <div class="modalActions">
+      <button type="button" id="pairCancel" class="secondary">取消</button>
+      <button type="button" id="pairSubmit">配对并连接</button>
+    </div>
+  </div>
+</div>
+
 <div id="pwModal" class="modalMask hidden">
   <div class="modal">
     <h2>修改密码</h2>
@@ -767,6 +801,127 @@ $('connectForm').addEventListener('submit', async (e) => {
     setMsg(msg, err.message || '网络错误', 'err');
   } finally {
     btn.disabled = false;
+  }
+});
+
+/* ==================== 无线调试：mDNS 扫描 + 配对 ==================== */
+function openPairModal(prefill) {
+  $('pairHost').value = prefill || '';
+  $('pairCode').value = '';
+  setMsg($('pairMsg'), '');
+  $('pairModal').classList.remove('hidden');
+  setTimeout(() => {
+    (prefill ? $('pairCode') : $('pairHost')).focus();
+  }, 50);
+}
+function closePairModal() { $('pairModal').classList.add('hidden'); }
+
+$('wifiPairBtn').addEventListener('click', () => openPairModal(''));
+$('pairCancel').addEventListener('click', closePairModal);
+$('pairModal').addEventListener('click', e => {
+  if (e.target === $('pairModal')) closePairModal();
+});
+
+$('pairSubmit').addEventListener('click', async () => {
+  const host = $('pairHost').value.trim();
+  const code = $('pairCode').value.trim();
+  const msg = $('pairMsg'), btn = $('pairSubmit');
+
+  if (!host) return setMsg(msg, '请输入配对地址（IP:端口）', 'err');
+  if (!/^\d{6}$/.test(code)) return setMsg(msg, '请输入 6 位配对码', 'err');
+
+  btn.disabled = true;
+  setMsg(msg, '配对中…');
+  try {
+    const { data } = await api('/api/wireless/pair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host, code })
+    });
+    if (!data.ok) return setMsg(msg, data.error || '配对失败', 'err');
+    setMsg(msg, data.hint, data.connected ? 'ok' : 'err');
+    if (data.connected) {
+      closePairModal();
+      await refreshDeviceList();
+      renderWifiList([]);
+      setMsg($('wifiScanMsg'), `✅ ${data.hint}，请在上方设备列表点「使用」进入`, 'ok');
+    }
+  } catch (err) {
+    setMsg(msg, err.message || '网络错误', 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+let wifiServices = [];
+
+function renderWifiList(services) {
+  wifiServices = services || [];
+  const box = $('wifiScanList');
+  box.innerHTML = '';
+  if (!wifiServices.length) return;
+  wifiServices.forEach((sv, idx) => {
+    const row = document.createElement('div');
+    row.className = 'devRow';
+    const label = document.createElement('div');
+    label.className = 'devLabel';
+    const tag = sv.kind === 'pairing'
+      ? '<span style="color:var(--warn,#b45309);">待配对</span>'
+      : '<span style="color:var(--ok,#15803d);">可直接连接</span>';
+    label.innerHTML = `${sv.name.replace(/</g, '&lt;')}<br>
+      <span style="font-size:12px;">${sv.ip}:${sv.port || '?'} · ${tag}</span>`;
+    row.appendChild(label);
+
+    const btn = document.createElement('button');
+    btn.className = 'iconBtn';
+    btn.textContent = sv.kind === 'pairing' ? '🔐 配对' : '🔗 连接';
+    btn.addEventListener('click', async () => {
+      if (!sv.port) return setMsg($('wifiScanMsg'), '未获取到端口，请手动配对', 'err');
+      if (sv.kind === 'pairing') return openPairModal(`${sv.ip}:${sv.port}`);
+      // 直接连接
+      btn.disabled = true;
+      setMsg($('wifiScanMsg'), `正在连接 ${sv.ip}:${sv.port}…`);
+      try {
+        const { data } = await api('/api/devices', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ host: sv.ip, port: sv.port })
+        });
+        if (!data.ok) return setMsg($('wifiScanMsg'), data.error || '连接失败', 'err');
+        setMsg($('wifiScanMsg'), `✅ 已连接 ${data.serial}，请在上方设备列表点「使用」进入`, 'ok');
+        await refreshDeviceList();
+      } catch (err) {
+        setMsg($('wifiScanMsg'), err.message || '网络错误', 'err');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    row.appendChild(btn);
+    box.appendChild(row);
+  });
+}
+
+$('wifiScanBtn').addEventListener('click', async () => {
+  const btn = $('wifiScanBtn');
+  btn.disabled = true;
+  btn.textContent = '📡 扫描中…';
+  setMsg($('wifiScanMsg'), '正在通过 mDNS 搜索局域网内的无线调试设备（约 4 秒）…');
+  try {
+    const { data } = await api('/api/wireless/scan');
+    if (!data.ok) return setMsg($('wifiScanMsg'), data.error || '扫描失败', 'err');
+    renderWifiList(data.services);
+    if (!data.services.length) {
+      setMsg($('wifiScanMsg'), '未发现设备。请确认手机已在开发者选项中开启「无线调试」，且与电脑在同一局域网。', 'err');
+    } else {
+      const nPair = data.services.filter(x => x.kind === 'pairing').length;
+      setMsg($('wifiScanMsg'),
+        `发现 ${data.services.length} 项服务${nPair ? `，其中 ${nPair} 项待配对（点「配对」输入手机上显示的 6 位码）` : ''}`);
+    }
+  } catch (err) {
+    setMsg($('wifiScanMsg'), err.message || '网络错误', 'err');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🔍 扫描设备';
   }
 });
 

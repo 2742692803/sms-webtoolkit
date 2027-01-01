@@ -12,6 +12,7 @@
  */
 const http = require('http');
 const { execFile } = require('child_process');
+const dgram = require('dgram');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -405,6 +406,197 @@ function adbDisconnect(target) {
     execFile(resolveAdb(), ['disconnect', target], { timeout: 10000 }, (err, stdout, stderr) => {
       resolve(`${stdout || ''}${stderr || ''}`.trim());
     });
+  });
+}
+
+/* ================================================================== */
+/* 无线调试：mDNS 发现 + 配对（Android 11+）                            */
+/* ================================================================== */
+
+const MDNS_ADDR = '224.0.0.251';
+const MDNS_PORT = 5353;
+const MDNS_QUERY_MS = 4000;
+const SVC_CONNECT = '_adb-tls-connect._tcp';
+const SVC_PAIRING = '_adb-tls-pairing._tcp';
+
+/** 构造 mDNS PTR 查询报文（查询连接与配对两类服务） */
+function buildMdnsQuery(names) {
+  const chunks = [];
+  let qdcount = 0;
+  for (const name of names) {
+    const labels = [];
+    for (const l of name.split('.')) {
+      labels.push(Buffer.from([l.length]), Buffer.from(l, 'ascii'));
+    }
+    labels.push(Buffer.from([0]));
+    const tail = Buffer.alloc(4);
+    tail.writeUInt16BE(12, 0);      // type PTR
+    tail.writeUInt16BE(0x0001, 2);  // class IN
+    chunks.push(Buffer.concat(labels), tail);
+    qdcount++;
+  }
+  const header = Buffer.alloc(12);
+  header.writeUInt16BE(qdcount, 4); // QDCOUNT
+  return Buffer.concat([header, ...chunks]);
+}
+
+/** 读取 DNS 名称（支持 0xC0 压缩指针），返回 { name, end } */
+function readDnsName(buf, off) {
+  const labels = [];
+  let jumped = false, end = off, guard = 0;
+  while (guard++ < 128) {
+    if (off >= buf.length) return { name: labels.join('.'), end: off };
+    const len = buf[off];
+    if (len === 0) { if (!jumped) end = off + 1; break; }
+    if ((len & 0xC0) === 0xC0) {
+      if (!jumped) end = off + 2;
+      off = ((len & 0x3F) << 8) | buf[off + 1];
+      jumped = true;
+      continue;
+    }
+    labels.push(buf.slice(off + 1, off + 1 + len).toString('ascii'));
+    off += 1 + len;
+  }
+  return { name: labels.join('.'), end };
+}
+
+/** 解析 mDNS 响应报文，返回 PTR/SRV 记录列表 */
+function parseMdnsPacket(buf) {
+  if (buf.length < 12 || buf.readUInt16BE(2) & 0x8000) return [];
+  const qd = buf.readUInt16BE(4);
+  const total = buf.readUInt16BE(6) + buf.readUInt16BE(8) + buf.readUInt16BE(10);
+  let off = 12;
+  for (let i = 0; i < qd && off < buf.length; i++) {
+    off = readDnsName(buf, off).end + 4;
+  }
+  const records = [];
+  for (let i = 0; i < total && off + 10 <= buf.length; i++) {
+    const nm = readDnsName(buf, off);
+    off = nm.end;
+    const type = buf.readUInt16BE(off);
+    const rdlen = buf.readUInt16BE(off + 8);
+    const rdataOff = off + 10;
+    if (rdataOff + rdlen > buf.length) break;
+    records.push({ name: nm.name.toLowerCase().replace(/\.$/, ''), type, rdataOff, rdlen });
+    off = rdataOff + rdlen;
+  }
+  return records;
+}
+
+/**
+ * 通过 mDNS 组播发现局域网内开启了「无线调试」的 Android 设备。
+ * 返回 [{ name, kind, ip, port, raw }]，kind = connect | pairing。
+ */
+function mdnsDiscover() {
+  return new Promise((resolve) => {
+    const services = new Map();
+    const ports = new Map();        // instance name(小写) -> port（SRV）
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { sock.close(); } catch (_) {}
+      resolve([...services.values()]);
+    };
+
+    const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    sock.on('error', finish);
+    sock.on('message', (msg, rinfo) => {
+      if (rinfo.address.startsWith('127.')) return;
+      for (const rec of parseMdnsPacket(msg)) {
+        // SRV: owner 是实例名，rdata 的第 5-6 字节为端口
+        if (rec.type === 33 && rec.rdataOff + 6 <= rec.rdataOff + rec.rdlen) {
+          ports.set(rec.name, msg.readUInt16BE(rec.rdataOff + 4));
+        }
+        // PTR: owner 是服务类型，rdata 是实例名
+        if (rec.type === 12) {
+          const kind = rec.name.startsWith(SVC_CONNECT) ? 'connect'
+                     : rec.name.startsWith(SVC_PAIRING) ? 'pairing' : null;
+          if (!kind) continue;
+          const inst = readDnsName(msg, rec.rdataOff).name;
+          if (!inst) continue;
+          const key = `${inst}|${kind}`;
+          services.set(key, {
+            name: inst,
+            kind,
+            ip: rinfo.address,
+            port: ports.get(inst.toLowerCase()) || null
+          });
+        }
+      }
+      // SRV 可能晚于 PTR 到达，最后统一补端口
+      for (const sv of services.values()) {
+        sv.port = sv.port || ports.get(sv.name.toLowerCase()) || null;
+      }
+    });
+
+    try {
+      sock.bind(() => {
+        const q = buildMdnsQuery([SVC_CONNECT + '.local', SVC_PAIRING + '.local']);
+        sock.send(q, MDNS_PORT, MDNS_ADDR);
+      });
+    } catch (_) { finish(); return; }
+
+    const timer = setTimeout(finish, MDNS_QUERY_MS);
+  });
+}
+
+/** 兜底：adb 自身的 mdns 发现（openscreen 后端） */
+function adbMdnsServices() {
+  return new Promise((resolve) => {
+    execFile(resolveAdb(), ['mdns', 'services'], { timeout: 8000 }, (err, stdout) => {
+      const out = [];
+      if (!err && stdout) {
+        const re = new RegExp(
+          `(_adb-tls-(?:connect|pairing)\._tcp)\.?\s+(\S+)\s+(\d+\.\d+\.\d+\.\d+):(\d+)`, 'i');
+        for (const line of stdout.split('\n')) {
+          const m = line.match(re);
+          if (!m) continue;
+          out.push({
+            name: m[2],
+            kind: m[1].toLowerCase().includes('pairing') ? 'pairing' : 'connect',
+            ip: m[3],
+            port: Number(m[4]),
+            raw: 'adb-mdns'
+          });
+        }
+      }
+      resolve(out);
+    });
+  });
+}
+
+/** 合并去重：mDNS 直查 + adb mdns services */
+async function wirelessScan() {
+  const [own, adb] = await Promise.all([
+    mdnsDiscover().catch(() => []),
+    adbMdnsServices().catch(() => [])
+  ]);
+  const seen = new Map();
+  for (const sv of [...own, ...adb]) {
+    // adb mdns 结果信息更完整（含准确端口），优先采纳
+    const key = `${sv.name}|${sv.kind}|${sv.ip}`;
+    if (sv.raw === 'adb-mdns' || !seen.has(key)) seen.set(key, sv);
+  }
+  // 同名同 kind 多条时优先 adb 结果
+  const rank = sv => sv.raw === 'adb-mdns' ? 0 : 1;
+  const list = [...seen.values()].sort((a, b) => rank(a) - rank(b));
+  const final = new Map();
+  for (const sv of list) final.set(`${sv.name}|${sv.kind}|${sv.ip}`, sv);
+  return [...final.values()];
+}
+
+/** adb pair（无线调试配对码） */
+function adbPair(host, port, code) {
+  return new Promise((resolve, reject) => {
+    execFile(resolveAdb(), ['pair', `${host}:${port}`, String(code)], { timeout: 20000 },
+      (err, stdout, stderr) => {
+        const out = `${stderr || ''}${stdout || ''}`.trim();
+        if (/successfully paired|paired to/i.test(out)) return resolve(out);
+        if (err) return reject(new Error(out || err.message));
+        reject(new Error(out || '配对失败'));
+      });
   });
 }
 
@@ -914,6 +1106,94 @@ const server = http.createServer(async (req, res) => {
       dropOtherSessions(token);
       console.log(`[auth] 密码已更新（来源 IP: ${clientIp(req)}）`);
       return sendJson(res, 200, { ok: true });
+    }
+
+    /* ---------- 无线调试（mDNS 发现 + 配对） ---------- */
+
+    // 扫描局域网内开启「无线调试」的设备
+    if (p === '/api/wireless/scan' && req.method === 'GET') {
+      const services = await wirelessScan();
+      return sendJson(res, 200, { ok: true, services });
+    }
+
+    // 使用配对码配对设备；成功后自动尝试连接（mDNS 找连接端口）
+    if (p === '/api/wireless/pair' && req.method === 'POST') {
+      let body;
+      try { body = await readJsonBody(req); }
+      catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
+
+      let host = typeof body.host === 'string' ? body.host.trim() : '';
+      const portRaw = body.port;
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
+
+      // 支持 "1.2.3.4:43567" 整体输入
+      if (host.includes(':')) {
+        const idx = host.lastIndexOf(':');
+        const maybePort = host.slice(idx + 1);
+        if (/^\d+$/.test(maybePort)) {
+          portRaw = portRaw === undefined ? maybePort : portRaw;
+          host = host.slice(0, idx);
+        }
+      }
+
+      if (!isValidHost(host)) return sendJson(res, 400, { ok: false, error: '配对地址格式不正确' });
+      if (portRaw === undefined || !isValidPort(portRaw)) {
+        return sendJson(res, 400, { ok: false, error: '请输入配对端口（手机「使用配对码配对设备」页显示的端口）' });
+      }
+      if (!/^\d{6}$/.test(code)) {
+        return sendJson(res, 400, { ok: false, error: '配对码需为手机上显示的 6 位数字' });
+      }
+
+      try {
+        await adbPair(host, Number(portRaw), code);
+      } catch (e) {
+        return sendJson(res, 502, {
+          ok: false,
+          error: `配对失败：${e.message}（请确认 6 位配对码正确、配对窗口未过期）`
+        });
+      }
+
+      // 配对成功：尝试 mDNS 找同一设备的连接端口并自动连接
+      const svc = await wirelessScan();
+      const serialPrefix = host.replace(/\./g, '-');
+      const candidates = svc.filter(s => s.kind === 'connect' && s.ip === host && s.port);
+      let connected = null;
+      let connectErr = null;
+      for (const c of candidates) {
+        try {
+          await adbConnect(c.ip, c.port);
+          connected = `${c.ip}:${c.port}`;
+          break;
+        } catch (e) { connectErr = e.message; }
+      }
+
+      // 连接成功后登记设备
+      let state = 'unknown';
+      if (connected) {
+        try {
+          const live = await adbDevices();
+          const hit = live.find(d => d.serial === connected);
+          if (hit) state = hit.state;
+        } catch (_) {}
+        if (state !== 'unauthorized' && state !== 'offline' && !findStored(connected)) {
+          const [h, pt] = connected.split(':');
+          DEVICE_STORE.devices.push({
+            serial: connected, host: h, port: Number(pt), type: 'tcp', alias: '',
+            useRoot: false, addedAt: new Date().toISOString()
+          });
+          saveDevices();
+        }
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        paired: true,
+        connected,
+        state,
+        hint: connected
+          ? `已配对并连接 ${connected}`
+          : '配对成功，但未自动找到连接端口。请在手机「无线调试」主页面查看 IP 地址和端口，用上方「添加新设备」手动连接。'
+      });
     }
 
     /* ---------- 设备管理 ---------- */
