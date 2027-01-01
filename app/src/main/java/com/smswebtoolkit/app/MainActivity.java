@@ -216,6 +216,22 @@ public class MainActivity extends Activity {
             buildUi();
         }
         if (statusView != null) refreshStatus();
+        applyRecentsVisibility();
+    }
+
+    /** 配置：从应用划出到桌面后，是否在后台（最近任务）中显示本应用 */
+    private void applyRecentsVisibility() {
+        try {
+            boolean hide = prefs.getBoolean("hide_from_recents", true);
+            android.app.ActivityManager am =
+                    (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return;
+            java.util.List<android.app.ActivityManager.AppTask> tasks = am.getAppTasks();
+            if (tasks == null) return;
+            for (android.app.ActivityManager.AppTask t : tasks) {
+                t.setExcludeFromRecents(hide);
+            }
+        } catch (Exception ignored) {}
     }
 
     /* ==================== 界面 ==================== */
@@ -1166,12 +1182,18 @@ public class MainActivity extends Activity {
         cKeep.setChecked(prefs.getBoolean("keep_alive_overlay", true));
         styleCheckBox(cKeep);
 
+        CheckBox cHideRecents = new CheckBox(this);
+        cHideRecents.setText("划出应用后不在后台（最近任务）显示");
+        cHideRecents.setChecked(prefs.getBoolean("hide_from_recents", true));
+        styleCheckBox(cHideRecents);
+
         form.addView(tPort); form.addView(ePort);
         form.addView(cBind);
         form.addView(tPwd); form.addView(ePwd);
         form.addView(tEntry); form.addView(entryRow); form.addView(entryActions);
         form.addView(cAuto);
         form.addView(cKeep);
+        form.addView(cHideRecents);
         sv.addView(form);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
@@ -1182,7 +1204,8 @@ public class MainActivity extends Activity {
                         cBind.isChecked(),
                         ePwd.getText().toString(),
                         cAuto.isChecked(),
-                        cKeep.isChecked()))
+                        cKeep.isChecked(),
+                        cHideRecents.isChecked()))
                 .setNegativeButton("取消", null)
                 .create();
         styleDialog(dialog);
@@ -1208,7 +1231,7 @@ public class MainActivity extends Activity {
 
     private void saveConfig(final String portStr, final boolean bindAllVal,
                             final String newPwd, final boolean autostart,
-                            final boolean keepOverlay) {
+                            final boolean keepOverlay, final boolean hideRecents) {
         int newPort;
         try {
             newPort = Integer.parseInt(portStr);
@@ -1228,7 +1251,9 @@ public class MainActivity extends Activity {
                 .putBoolean("bind_all", bindAllVal)
                 .putBoolean("autostart", autostart)
                 .putBoolean("keep_alive_overlay", keepOverlay)
+                .putBoolean("hide_from_recents", hideRecents)
                 .apply();
+        applyRecentsVisibility();
         if (!keepOverlay) {
             ui.post(this::hideFloatingBall);
         } else if (!useRoot() && appServer != null) {

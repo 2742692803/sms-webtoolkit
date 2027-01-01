@@ -76,6 +76,8 @@ adb install -r sms-webtoolkit-app.apk
 | 监听所有网卡 | 写入 `config.conf` 的 `BIND_ALL`（关闭则仅 `127.0.0.1`） |
 | 新访问密码 | 按 `auth.conf` 的 salt 计算 SHA-256 写入，留空表示不修改 |
 | 开机自启 | 写入/删除 `/data/adb/service.d/sms-webtoolkit.sh` |
+| 后台保活悬浮窗 | 免 root 模式是否显示 1px 透明悬浮窗（默认开） |
+| 划出后不在后台（最近任务）显示 | 从应用划回桌面后，是否从最近任务/后台列表隐藏本应用（`setExcludeFromRecents`，默认开） |
 
 安全入口已合并进「⚙ 配置」面板：输入框 +「设置」设置自定义入口（3–64 位字母/数字/下划线/连字符），「随机入口」生成 10 位随机入口，「关闭入口」清空。仅未登录访问网页时需要，与 API Token 共存。
 ## 桌面图标显示（默认隐藏）
