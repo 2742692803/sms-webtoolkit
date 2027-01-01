@@ -839,13 +839,10 @@ $('pairSubmit').addEventListener('click', async () => {
       body: JSON.stringify({ host, code })
     });
     if (!data.ok) return setMsg(msg, data.error || '配对失败', 'err');
-    setMsg(msg, data.hint, data.connected ? 'ok' : 'err');
-    if (data.connected) {
-      closePairModal();
-      await refreshDeviceList();
-      renderWifiList([]);
-      setMsg($('wifiScanMsg'), `✅ ${data.hint}，请在上方设备列表点「使用」进入`, 'ok');
-    }
+    // 配对成功一律直接返回：设备可能已自动连接（后端会登记），刷新列表即可
+    closePairModal();
+    await refreshDeviceList();
+    setMsg($('wifiScanMsg'), `✅ ${data.hint}${data.connected ? '，已在设备列表中，点「使用」进入' : ''}`, 'ok');
   } catch (err) {
     setMsg(msg, err.message || '网络错误', 'err');
   } finally {

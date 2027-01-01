@@ -1153,18 +1153,22 @@ const server = http.createServer(async (req, res) => {
         });
       }
 
-      // 配对成功：尝试 mDNS 找同一设备的连接端口并自动连接
-      const svc = await wirelessScan();
-      const serialPrefix = host.replace(/\./g, '-');
-      const candidates = svc.filter(s => s.kind === 'connect' && s.ip === host && s.port);
+      // 配对成功后直接返回：mDNS 找连接端口自动连接，找不到则尝试 5555；
+      // 连接失败不报错不提醒，用户可自行在设备列表里连接
       let connected = null;
-      let connectErr = null;
-      for (const c of candidates) {
-        try {
-          await adbConnect(c.ip, c.port);
-          connected = `${c.ip}:${c.port}`;
-          break;
-        } catch (e) { connectErr = e.message; }
+      try {
+        const svc = await wirelessScan();
+        const candidates = svc.filter(x => x.kind === 'connect' && x.ip === host && x.port);
+        for (const c of candidates) {
+          try {
+            await adbConnect(c.ip, c.port);
+            connected = `${c.ip}:${c.port}`;
+            break;
+          } catch (_) {}
+        }
+      } catch (_) {}
+      if (!connected) {
+        try { await adbConnect(host, 5555); connected = `${host}:5555`; } catch (_) {}
       }
 
       // 连接成功后登记设备
@@ -1190,9 +1194,7 @@ const server = http.createServer(async (req, res) => {
         paired: true,
         connected,
         state,
-        hint: connected
-          ? `已配对并连接 ${connected}`
-          : '配对成功，但未自动找到连接端口。请在手机「无线调试」主页面查看 IP 地址和端口，用上方「添加新设备」手动连接。'
+        hint: connected ? `配对成功，已连接 ${connected}` : '配对成功'
       });
     }
 
