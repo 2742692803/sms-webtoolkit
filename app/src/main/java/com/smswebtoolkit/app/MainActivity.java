@@ -85,6 +85,8 @@ public class MainActivity extends Activity {
     /** 防止自动启动线程与其它自动启动逻辑并发重复启动 */
     private final java.util.concurrent.atomic.AtomicBoolean autoStarting =
             new java.util.concurrent.atomic.AtomicBoolean(false);
+    /** 用户手动停止后，本次进程内不再自动启动服务（点「启动」后恢复自动启动资格） */
+    private boolean manualStopped = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -222,6 +224,7 @@ public class MainActivity extends Activity {
 
     /** 配置项「进入应用自动启动服务」（默认关闭）：进入应用时若服务未运行则自动启动 */
     private void maybeAutoStartServiceOnEnter() {
+        if (manualStopped) return;   // 手动停止过：不再自动拉起，直到用户点「启动」
         if (!needAutoStartOnEnter) return;
         needAutoStartOnEnter = false;
         if (!prefs.getBoolean("auto_start_on_enter", false)) return;
@@ -1463,6 +1466,7 @@ public class MainActivity extends Activity {
     /* ==================== 服务操作 ==================== */
 
     private void startService() {
+        manualStopped = false;
         new Thread(() -> {
             // 免 root 模式不调用 su，避免首次触发 root 授权弹窗导致启动阻塞
             if ("app".equals(preferMode)) {
@@ -1486,6 +1490,8 @@ public class MainActivity extends Activity {
     }
 
     private void stopService() {
+        manualStopped = true;
+        needAutoStartOnEnter = false;
         setStatus("⏳ 停止服务…");
         if (useRoot()) {
             runAsync("sh " + STOP_SH, "⏹ 服务已停止", () -> refreshStatus());

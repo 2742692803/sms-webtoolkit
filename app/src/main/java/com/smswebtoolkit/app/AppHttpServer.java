@@ -129,7 +129,7 @@ public class AppHttpServer {
             OutputStream out = sock.getOutputStream();
             while (running) {
                 try {
-                    sock.setSoTimeout(3000);
+                    sock.setSoTimeout(10000);
                 } catch (Exception ignored) { break; }
                 String line = reader.readLine();
                 if (line == null) break;
@@ -179,8 +179,9 @@ public class AppHttpServer {
                 out.flush();
                 log("DONE " + method + " " + path + " " + (System.currentTimeMillis() - t0) +
                         "ms len=" + resp.body.length());
-                if ("close".equalsIgnoreCase(headers.get("connection")) ||
-                        parts.length > 2 && "HTTP/1.0".equals(parts[2])) break;
+                // Connection: close：每请求新建连接，避免浏览器复用
+                // 已被空闲超时（SO_TIMEOUT）关闭的连接导致 POST 报 Failed to fetch
+                break;
             }
         } catch (Exception e) {
             String msg = String.valueOf(e.getMessage());
@@ -209,7 +210,7 @@ public class AppHttpServer {
                 "Content-Type: " + type + "\r\n" +
                 "Cache-Control: no-store\r\n" +
                 "Content-Length: " + bytes + "\r\n" +
-                "Connection: keep-alive\r\n" + extra + "\r\n";
+                "Connection: close\r\n" + extra + "\r\n";
         return new Resp(head, body);
     }
 
