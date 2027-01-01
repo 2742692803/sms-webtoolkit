@@ -222,7 +222,7 @@ public class MainActivity extends Activity {
     /** 配置：从应用划出到桌面后，是否在后台（最近任务）中显示本应用 */
     private void applyRecentsVisibility() {
         try {
-            boolean hide = prefs.getBoolean("hide_from_recents", true);
+            boolean hide = prefs.getBoolean("hide_from_recents", false);
             android.app.ActivityManager am =
                     (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
             if (am == null) return;
@@ -1184,7 +1184,7 @@ public class MainActivity extends Activity {
 
         CheckBox cHideRecents = new CheckBox(this);
         cHideRecents.setText("划出应用后不在后台（最近任务）显示");
-        cHideRecents.setChecked(prefs.getBoolean("hide_from_recents", true));
+        cHideRecents.setChecked(prefs.getBoolean("hide_from_recents", false));
         styleCheckBox(cHideRecents);
 
         form.addView(tPort); form.addView(ePort);
