@@ -97,10 +97,9 @@ public class MainActivity extends Activity {
         requestStartupPermissions();
     }
 
-    /** 首次启动自动申请 READ_SMS 与电池优化白名单；之后直接启动服务 */
+    /** 首次启动自动申请 READ_SMS 与电池优化白名单（是否启动服务只由「进入应用自动启动服务」开关控制） */
     private void requestStartupPermissions() {
         if (prefs.getBoolean("init_permissions_done", false)) {
-            startIfAutoStartAllowed();
             return;
         }
         prefs.edit().putBoolean("init_permissions_done", true).apply();
@@ -123,36 +122,14 @@ public class MainActivity extends Activity {
     }
 
     private void requestBatteryOptimization() {
-        if (android.os.Build.VERSION.SDK_INT < 23) { startIfAutoStartAllowed(); return; }
+        if (android.os.Build.VERSION.SDK_INT < 23) return;
         android.os.PowerManager pm = (android.os.PowerManager) getSystemService(Context.POWER_SERVICE);
-        if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
-            startIfAutoStartAllowed();
-            return;
-        }
+        if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) return;
         try {
             startActivityForResult(new Intent(
                     android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                     android.net.Uri.parse("package:" + getPackageName())), REQ_BATTERY_OPTIMIZATION);
-        } catch (Exception e) {
-            startIfAutoStartAllowed();
-        }
-    }
-
-    /** 仅在已获得 root 且用户勾选「开机自启（root）」时进入应用自动启动服务 */
-    private void startIfAutoStartAllowed() {
-        if (!prefs.getBoolean("autostart", false)) return;
-        if (!autoStarting.compareAndSet(false, true)) return;
-        new Thread(() -> {
-            try {
-                rootOk = "0".equals(execRoot("id -u").out.trim());
-                if (!rootOk) return;
-                if (isPortOpen()) { refreshStatus(); return; }
-                setStatus("⏳ 自动启动 root 服务…");
-                if (deployAndStart()) refreshStatus();
-            } finally {
-                autoStarting.set(false);
-            }
-        }, "sms-autostart").start();
+        } catch (Exception ignored) {}
     }
 
     @Override
@@ -175,8 +152,6 @@ public class MainActivity extends Activity {
             refreshStatus();
             if (permDialog != null && permDialog.isShowing()) {
                 renderPermissionsDialog();
-            } else {
-                startIfAutoStartAllowed();
             }
         } else if (requestCode == REQ_OVERLAY_PERMISSION) {
             refreshStatus();
@@ -482,8 +457,8 @@ public class MainActivity extends Activity {
             final String mode = runCmd("cat " + dataDir() + "/query_mode 2>/dev/null").out.trim();
             ui.post(() -> {
                 statusView.setText(running
-                        ? (rootOk ? "✅ root 已授权 · 服务运行中" : "✅ 普通应用权限 · 服务运行中")
-                        : (rootOk ? "✅ root 已授权 · 服务未启动" : "⚠️ 服务未启动 · 点「启动」"));
+                        ? "✅ 服务运行中"
+                        : "⚠️ 服务未启动 · 点「启动」");
                 statusView.setTextColor(running ? okColor : warnColor);
                 infoView.setText("访问地址：" + (running ? webUrl() : "（服务未运行）") +
                         "\n监听范围：" + (bindAll ? "所有网卡 0.0.0.0:" + port : "仅本机 127.0.0.1:" + port) +

@@ -75,7 +75,7 @@ adb install -r sms-webtoolkit-app.apk
 | 服务端口 | 写入 `config.conf` 的 `PORT`，显示与「🌐 浏览器打开」同步使用新端口 |
 | 监听所有网卡 | 写入 `config.conf` 的 `BIND_ALL`（关闭则仅 `127.0.0.1`） |
 | 新访问密码 | 按 `auth.conf` 的 salt 计算 SHA-256 写入，留空表示不修改 |
-| 开机自启 | 写入/删除 `/data/adb/service.d/sms-webtoolkit.sh` |
+| 开机自启（root） | 仅控制写入/删除 `/data/adb/service.d/sms-webtoolkit.sh`（系统开机时由 root 启动服务），不影响进入应用时是否自动启动 |
 | 后台保活悬浮窗 | 免 root 模式是否显示 1px 透明悬浮窗（默认开） |
 | 划出后不在后台（最近任务）显示 | 从应用划回桌面后，是否从最近任务/后台列表隐藏本应用（`setExcludeFromRecents`，默认关） |
 | 进入应用自动启动服务 | 打开应用或从后台回到应用时，若服务未运行则自动启动（root / 免 root 模式都生效，默认关） |
