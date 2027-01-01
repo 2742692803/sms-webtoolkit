@@ -588,178 +588,6 @@ async function wirelessScan() {
   return [...final.values()];
 }
 
-/* ---------------- 网段 TCP 扫描（三阶段：网段探测 + 活跃主机全端口） ---------------- */
-
-const PRIVATE_RE = /^(10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+)$/;
-const PROBE_PORT = 5555;            // 阶段 1 的网段发现端口（adb tcpip 5555）
-const PHASE1_CONCURRENCY = 500;     // 网段探测并发
-const PHASE1_TIMEOUT = 500;         // 网段探测超时 ms
-const PHASE2_CONCURRENCY = 600;     // 全端口扫描并发
-const PHASE2_TIMEOUT = 250;         // 全端口超时 ms
-const PHASE2_MAX_HOSTS = 4;         // 全端口扫描主机上限
-const FULL_PORT_FROM = 1, FULL_PORT_TO = 65535;
-
-function isPrivateIp(ip) { return PRIVATE_RE.test(ip); }
-
-/** 本机 IPv4 列表 */
-function localIpv4s() {
-  const out = [];
-  for (const list of Object.values(os.networkInterfaces() || {})) {
-    for (const n of list || []) {
-      if (n && (n.family === 'IPv4' || n.family === 4)) out.push(n);
-    }
-  }
-  return out;
-}
-
-/**
- * 确定扫描目标：
- * - subnet5555: /24 网段（WLAN 的 192.168 网段优先，加已连接设备网段）
- * - tailscale:  tailscale CLI 可用时列出全部 peer IP（100.x）
- * - arpHosts:   系统 ARP 邻居中曾与本机通信的活跃私有主机
- */
-async function scanTargets(deviceStore) {
-  const ifaces = localIpv4s();
-  const selfIps = new Set(ifaces.map(n => n.address));
-
-  // WLAN 网卡（接口名 wlan/wl 开头，如 wlan0 / wlp3s0）所在 192.168.x.0/24
-  const wlanSubnets = new Set();
-  const any192Subnets = new Set();
-  for (const [name, list] of Object.entries(os.networkInterfaces() || {})) {
-    if (!/wlan|wi-?fi|^wl/i.test(name)) continue;
-    for (const n of list || []) {
-      const m = (n && (n.family === 'IPv4' || n.family === 4) ? n.address : '').match(/^(192\.168\.\d+)\.\d+$/);
-      if (m) wlanSubnets.add(m[1]);
-    }
-  }
-  // 无 WLAN 时退回任意 192.168 网卡所在 /24
-  for (const n of ifaces) {
-    const m = (n.address || '').match(/^(192\.168\.\d+)\.\d+$/);
-    if (m) any192Subnets.add(m[1]);
-  }
-  const subnet5555 = new Set([...wlanSubnets, ...any192Subnets]);
-
-  // 已连接 / 已保存设备的网段（NAT/WSL 下设备不在本机网卡网段）
-  const addHostNet = (h) => {
-    const m = String(h || '').match(/^(\d+\.\d+\.\d+)\.\d+$/);
-    if (m) subnet5555.add(m[1]);
-  };
-  for (const rec of (deviceStore && deviceStore.devices) || []) addHostNet(rec.host);
-
-  // tailscale peers
-  const tailscalePeers = new Set();
-  try {
-    const st = await new Promise((resolve) => {
-      execFile('tailscale', ['status'], { timeout: 5000 }, (err, stdout) => resolve(err ? '' : String(stdout || '')));
-    });
-    for (const line of st.split('\n')) {
-      const m = line.match(/^(100\.\d+\.\d+\.\d+)\b/);
-      if (m) tailscalePeers.add(m[1]);
-    }
-  } catch (_) {}
-
-  // 系统 ARP 邻居（ip neigh，含 lladdr 的行才算真实活跃主机）
-  const arpHosts = new Set();
-  try {
-    const out = await new Promise((resolve) => {
-      execFile('ip', ['neigh'], { timeout: 5000 }, (err, stdout) => resolve(err ? '' : String(stdout || '')));
-    });
-    for (const line of out.split('\n')) {
-      const m = line.match(/^(\d+\.\d+\.\d+\.\d+)\s+dev\s+\S+.*lladdr\s+([0-9a-f:]+)/i);
-      if (m && isPrivateIp(m[1]) && !m[1].endsWith('.0') && !m[1].endsWith('.255')) {
-        arpHosts.add(m[1]);
-      }
-    }
-  } catch (_) {}
-
-  return { subnet5555: [...subnet5555], tailscalePeers: [...tailscalePeers], arpHosts: [...arpHosts], selfIps };
-}
-
-/** 单次 TCP connect 探测 */
-function tcpProbe(ip, port, timeout) {
-  return new Promise((resolve) => {
-    const sock = new net.Socket();
-    let done = false;
-    const finish = (ok) => {
-      if (done) return;
-      done = true;
-      try { sock.destroy(); } catch (_) {}
-      resolve(ok);
-    };
-    sock.setTimeout(timeout);
-    sock.once('connect', () => finish(true));
-    sock.once('timeout', () => finish(false));
-    sock.once('error', () => finish(false));
-    try { sock.connect(port, ip); } catch (_) { finish(false); }
-  });
-}
-
-/** 并发任务池 */
-async function runPool(tasks, concurrency, timeout, onHit) {
-  let idx = 0;
-  const worker = async () => {
-    while (idx < tasks.length) {
-      const t = tasks[idx++];
-      if (await tcpProbe(t.ip, t.port, timeout)) onHit(t);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, tasks.length)) }, worker));
-}
-
-/**
- * 三阶段扫描：
- * 1) 网段 × 5555 探测（WLAN /24 + 192.168.0.0/16 NAT + 已连接设备网段 + tailscale peers）
- * 2) 活跃主机（tailscale peers / ARP 邻居 / 5555 命中，上限 4 台）全端口 1–65535
- * 返回 { found, hostsFullScan, subnets, probed }
- */
-async function tcpScanSubnets(deviceStore) {
-  const tg = await scanTargets(deviceStore);
-
-  // 阶段 1 目标地址：192.168.0.0/16 全展开 + WLAN/已连接网段 + tailscale peers + ARP 邻居
-  const addrs = new Set();
-  const subnets = [];
-  for (let b = 0; b <= 255; b++) subnets.push(`192.168.${b}`);
-  for (const s of tg.subnet5555) if (!subnets.includes(s)) subnets.push(s);
-  for (const s of subnets) {
-    for (let h = 1; h <= 254; h++) addrs.add(`${s}.${h}`);
-  }
-  for (const ip of tg.tailscalePeers) addrs.add(ip);
-  for (const ip of tg.arpHosts) addrs.add(ip);
-  for (const ip of tg.selfIps) addrs.delete(ip);
-
-  const phase1 = [];
-  await runPool([...addrs].map(ip => ({ ip, port: PROBE_PORT })),
-                PHASE1_CONCURRENCY, PHASE1_TIMEOUT, t => phase1.push(t));
-
-  // 阶段 2：活跃主机全端口（tailscale > ARP > 5555 命中）
-  const p1Ips = [...new Set(phase1.map(t => t.ip))];
-  const fullHosts = [];
-  for (const ip of tg.tailscalePeers) if (!fullHosts.includes(ip)) fullHosts.push(ip);
-  for (const ip of tg.arpHosts) if (!fullHosts.includes(ip)) fullHosts.push(ip);
-  for (const ip of p1Ips) if (!fullHosts.includes(ip)) fullHosts.push(ip);
-  for (const ip of tg.selfIps) {
-    const i = fullHosts.indexOf(ip);
-    if (i >= 0) fullHosts.splice(i, 1);
-  }
-  const chosen = fullHosts.slice(0, PHASE2_MAX_HOSTS);
-
-  const phase2Tasks = [];
-  for (const ip of chosen) {
-    for (let p = FULL_PORT_FROM; p <= FULL_PORT_TO; p++) phase2Tasks.push({ ip, port: p });
-  }
-  const phase2 = [];
-  await runPool(phase2Tasks, PHASE2_CONCURRENCY, PHASE2_TIMEOUT, t => phase2.push(t));
-
-  const seen = new Set();
-  const found = [];
-  for (const t of [...phase2, ...phase1]) {
-    const k = `${t.ip}:${t.port}`;
-    if (!seen.has(k)) { seen.add(k); found.push(t); }
-  }
-  found.sort((x, y) => x.ip.localeCompare(y.ip) || x.port - y.port);
-  return { found, hostsFullScan: chosen, subnets, probed: addrs.size + phase2Tasks.length };
-}
-
 /** adb pair（无线调试配对码） */
 function adbPair(host, port, code) {
   return new Promise((resolve, reject) => {
@@ -1084,7 +912,6 @@ const server = http.createServer(async (req, res) => {
       p = p.slice(SAFE_ENTRY.length) || '/';
     }
 
-    // 网段扫描可能持续数分钟，禁用默认 300s 请求超时（在 createServer 处统一设置）
 
     if (p === '/api/auth/status' && req.method === 'GET') {
       // 不泄露"是否为默认密码"
@@ -1287,24 +1114,6 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/wireless/scan' && req.method === 'GET') {
       const services = await wirelessScan();
       return sendJson(res, 200, { ok: true, services });
-    }
-
-    // 网段扫描：5555 探测（WLAN/24 + 192.168.0.0/16 + tailscale + 已连接设备网段）
-    // + 活跃主机（tailscale peers / ARP 邻居 / 5555 命中）全端口 1-65535
-    if (p === '/api/wireless/tcpscan' && req.method === 'GET') {
-      let result;
-      try {
-        result = await tcpScanSubnets(DEVICE_STORE);
-      } catch (e) {
-        return sendJson(res, 500, { ok: false, error: e.message });
-      }
-      return sendJson(res, 200, {
-        ok: true,
-        found: result.found,
-        hostsFullScan: result.hostsFullScan,
-        subnets: result.subnets,
-        probed: result.probed
-      });
     }
 
     // 使用配对码配对设备；成功后自动尝试连接（mDNS 找连接端口）
@@ -1805,9 +1614,6 @@ if (PRESET_DEVICE) {
 
 server.listen(PORT, HOST, () => {
   console.log('─'.repeat(56));
-// 网段扫描可能持续数分钟，禁用 Node 默认 300s 请求超时
-server.requestTimeout = 0;
-
   console.log('SMS WebToolkit 已启动');
   console.log(`  监听地址 : ${HOST}:${PORT}`);
   if (HOST === '0.0.0.0') {
