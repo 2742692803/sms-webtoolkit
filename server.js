@@ -1123,7 +1123,7 @@ const server = http.createServer(async (req, res) => {
       catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
 
       let host = typeof body.host === 'string' ? body.host.trim() : '';
-      const portRaw = body.port;
+      let portRaw = body.port;
       const code = typeof body.code === 'string' ? body.code.trim() : '';
 
       // 支持 "1.2.3.4:43567" 整体输入
