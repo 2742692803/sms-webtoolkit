@@ -38,7 +38,7 @@ import java.util.zip.ZipInputStream;
  * 不依赖 root 或命令行 content 工具。
  */
 public class AppHttpServer {
-    public static final String VERSION = "2.0.3";
+    public static final String VERSION = "2.0.4";
 
     private final Context context;
     private final int port;
