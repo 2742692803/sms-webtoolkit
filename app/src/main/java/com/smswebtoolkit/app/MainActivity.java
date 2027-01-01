@@ -1469,26 +1469,49 @@ public class MainActivity extends Activity {
     }
 
     private void showLog() {
-        if (!useRoot()) { toast("免 root 测试模式无 shell 日志"); return; }
-        runAsync("tail -n 60 " + LOG_FILE + " 2>/dev/null || echo '(暂无日志)'", null, () -> {
-            final String log = lastResult;
-            ui.post(() -> {
-                ScrollView sv = new ScrollView(this);
-                TextView tv = new TextView(this);
-                tv.setText(log);
-                tv.setTextSize(11);
-                tv.setTextColor(textColor);
-                tv.setPadding(dp(12), dp(12), dp(12), dp(12));
-                sv.addView(tv);
-                AlertDialog dialog = new AlertDialog.Builder(this)
-                        .setTitle("守护进程日志")
-                        .setView(sv)
-                        .setPositiveButton("关闭", null)
-                        .create();
-                styleDialog(dialog);
-                dialog.show();
+        if (useRoot()) {
+            runAsync("tail -n 60 " + LOG_FILE + " 2>/dev/null || echo '(暂无日志)'", null, () -> {
+                final String log = lastResult;
+                ui.post(() -> showLogDialog("守护进程日志", log));
             });
-        });
+        } else {
+            // 免 root 模式：读取 AppHttpServer 写入私有数据目录的 server.log
+            new Thread(() -> {
+                String log = "(暂无日志)";
+                try {
+                    File f = new File(dataDir(), "server.log");
+                    if (f.exists()) {
+                        java.util.List<String> lines = java.nio.file.Files.readAllLines(
+                                f.toPath(), java.nio.charset.StandardCharsets.UTF_8);
+                        int from = Math.max(0, lines.size() - 60);
+                        StringBuilder sb = new StringBuilder();
+                        for (int i = from; i < lines.size(); i++) sb.append(lines.get(i)).append('\n');
+                        if (sb.length() > 0) log = sb.toString();
+                    }
+                } catch (Exception e) {
+                    log = "读取日志失败: " + e.getMessage();
+                }
+                final String out = log;
+                ui.post(() -> showLogDialog("免 root 服务日志", out));
+            }, "sms-log-app").start();
+        }
+    }
+
+    private void showLogDialog(String title, final String log) {
+        ScrollView sv = new ScrollView(this);
+        TextView tv = new TextView(this);
+        tv.setText(log);
+        tv.setTextSize(11);
+        tv.setTextColor(textColor);
+        tv.setPadding(dp(12), dp(12), dp(12), dp(12));
+        sv.addView(tv);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(sv)
+                .setPositiveButton("关闭", null)
+                .create();
+        styleDialog(dialog);
+        dialog.show();
     }
 
     private volatile String lastResult = "";

@@ -66,7 +66,7 @@ adb install -r sms-webtoolkit-app.apk
 | 启动 | 检测 root → 部署并启动守护进程（无 root 时重新请求授权） |
 | 停止 | 执行 `bin/stop.sh`，结束守护进程 |
 | 🌐 浏览器打开 | 调用系统浏览器打开 `http://127.0.0.1:<端口>/`；若配置了安全入口则自动带上 `/<入口>/`，直接打开登录页 |
-| 日志 | 查看 `server.log` 最后 60 行 |
+| 日志 | root 模式查看守护进程 `server.log` 最后 60 行；免 root 模式查看 AppHttpServer 写入私有数据目录的 `server.log` 最后 60 行 |
 
 **「⚙ 配置」面板**（无 root 时也可修改并保存到本机，获得 root 启动服务时自动应用）：
 

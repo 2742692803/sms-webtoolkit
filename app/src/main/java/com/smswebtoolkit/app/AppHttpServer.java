@@ -451,8 +451,9 @@ public class AppHttpServer {
 
     private void log(String msg) {
         try {
+            String ts = dateFmt.format(new java.util.Date());
             java.nio.file.Files.write(new File(dataDir, "server.log").toPath(),
-                    (msg + "\n").getBytes(StandardCharsets.UTF_8),
+                    (ts + " " + msg + "\n").getBytes(StandardCharsets.UTF_8),
                     java.nio.file.StandardOpenOption.CREATE,
                     java.nio.file.StandardOpenOption.APPEND);
         } catch (Exception ignored) {}
