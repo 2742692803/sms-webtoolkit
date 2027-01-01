@@ -468,13 +468,15 @@ public class AppHttpServer {
         // 发送结果通过 sentIntent 广播同步等待（30 秒超时）
         final String token = randomToken();
         final int requestCode = (int) (System.currentTimeMillis() & 0x7fffffff);
+        // 显式 Intent（setPackage）+ FLAG_IMMUTABLE：targetSdk 34+ 禁止
+        // FLAG_MUTABLE + 隐式 Intent；回执码由系统 PendingIntent.send(code) 传递，
+        // 不受 mutability 影响，IMMUTABLE 更安全且全版本兼容
         android.content.Intent sent = new android.content.Intent(ACTION_SMS_SENT)
+                .setPackage(context.getPackageName())
                 .putExtra("token", token);
         int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT
-                | android.app.PendingIntent.FLAG_ONE_SHOT;
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
-            flags |= android.app.PendingIntent.FLAG_MUTABLE;
-        }
+                | android.app.PendingIntent.FLAG_ONE_SHOT
+                | android.app.PendingIntent.FLAG_IMMUTABLE;
         android.app.PendingIntent sentIntent;
         try {
             sentIntent = android.app.PendingIntent.getBroadcast(context, requestCode, sent, flags);
