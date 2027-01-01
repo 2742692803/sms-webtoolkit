@@ -395,14 +395,11 @@
           <div class="f-btn">
             <button type="button" id="wifiScanBtn">🔍 扫描设备</button>
           </div>
-          <div class="f-btn">
-            <button type="button" id="tcpScanBtn">🌐 扫描网段</button>
-          </div>
-          <div class="f-btn">
+                    <div class="f-btn">
             <button type="button" id="wifiPairBtn" class="secondary">🔐 手动配对</button>
           </div>
         </div>
-        <div class="sendWarn">「扫描设备」通过 mDNS 发现开启无线调试的手机；「扫描网段」自动扫描 192.168.0.0/16、WLAN 所在 /24、tailscale 设备与已连接设备网段的 5555 端口，并对活跃主机（tailscale / ARP 邻居）扫描全部端口 1–65535（约 1–3 分钟）。手机 → 开发者选项 → <b>无线调试</b> 开启；配对码在「使用配对码配对设备」页显示（约 30 秒有效）</div>
+        <div class="sendWarn">「扫描设备」通过 mDNS 发现开启无线调试的手机；手机 → 开发者选项 → <b>无线调试</b> 开启即可被扫描；配对码在「使用配对码配对设备」页显示（约 30 秒有效）</div>
         <div id="wifiScanList" class="devList" style="margin-top:10px;"></div>
         <div id="wifiScanMsg" class="msg"></div>
       </div>
@@ -920,46 +917,6 @@ $('wifiScanBtn').addEventListener('click', async () => {
   } finally {
     btn.disabled = false;
     btn.textContent = '🔍 扫描设备';
-  }
-});
-
-$('tcpScanBtn').addEventListener('click', async () => {
-  const btn = $('tcpScanBtn');
-  btn.disabled = true;
-  btn.textContent = '🌐 扫描中…';
-  setMsg($('wifiScanMsg'),
-    '正在扫描：192.168.0.0/16、WLAN 网段、tailscale 与已连接设备网段的 5555 端口，并对活跃主机扫描全部端口 1–65535（约 1–3 分钟，请勿关闭页面）…');
-  try {
-    const { data } = await api('/api/wireless/tcpscan');
-    if (!data.ok) return setMsg($('wifiScanMsg'), data.error || '扫描失败', 'err');
-    const tcpServices = data.found.map(f => ({
-      name: '网段扫描发现',
-      kind: 'connect',
-      ip: f.ip,
-      port: f.port,
-      raw: 'tcp'
-    }));
-    // 与 mDNS 结果按 ip+port+kind 合并去重
-    const merged = wifiServices.slice();
-    for (const t of tcpServices) {
-      if (!merged.some(x => x.kind === t.kind && x.ip === t.ip && x.port === t.port)) {
-        merged.push(t);
-      }
-    }
-    renderWifiList(merged);
-    const hosts = (data.hostsFullScan || []).join('、') || '（无活跃主机）';
-    if (!tcpServices.length) {
-      setMsg($('wifiScanMsg'),
-        `扫描完成（全端口主机：${hosts}），未发现开放端口。请确认手机已开启「无线调试」，或先连接一次让设备出现在邻居表后重扫。`, 'err');
-    } else {
-      setMsg($('wifiScanMsg'),
-        `✅ 扫描完成（全端口主机：${hosts}），发现 ${tcpServices.length} 个开放地址端口，点「连接」加入设备列表`);
-    }
-  } catch (err) {
-    setMsg($('wifiScanMsg'), err.message || '网络错误', 'err');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = '🌐 扫描网段';
   }
 });
 
