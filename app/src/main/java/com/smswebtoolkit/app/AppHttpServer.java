@@ -485,7 +485,8 @@ public class AppHttpServer {
         }
 
         final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
-        final int[] resultCode = { -1 };
+        // 初值用 MIN_VALUE 区分「未收到回执」；发送成功回执码是 Activity.RESULT_OK (-1)
+        final int[] resultCode = { Integer.MIN_VALUE };
         final android.content.BroadcastReceiver receiver = new android.content.BroadcastReceiver() {
             @Override
             public void onReceive(Context c, android.content.Intent i) {
@@ -513,7 +514,8 @@ public class AppHttpServer {
                 return json("{\"ok\":true,\"result\":\"sent\",\"note\":\"已调用系统发送（30 秒内未收到回执，可能无 SIM 卡或运营商延迟）\"}");
             }
             int code = resultCode[0];
-            if (code == 0) {   // Activity.RESULT_OK（SmsManager 无 RESULT_ERROR_SUCCESS 常量，成功即 0）
+            // 成功回执码 = Activity.RESULT_OK (-1)；0 不是标准成功码但个别 ROM 会用，一并接受
+            if (code == android.app.Activity.RESULT_OK || code == 0) {
                 return json("{\"ok\":true,\"result\":\"sent\"}");
             }
             String reason;
