@@ -391,17 +391,15 @@
         </form>
 
         <div class="divider">📡 无线调试（Android 11+，免 USB）</div>
-        <div style="display:flex;gap:10px;align-items:flex-end;">
+        <div style="display:flex;gap:10px;">
           <div class="f-btn">
             <button type="button" id="wifiScanBtn">🔍 扫描设备</button>
           </div>
           <div class="f-btn">
             <button type="button" id="wifiPairBtn" class="secondary">🔐 手动配对</button>
           </div>
-          <span style="font-size:12px;color:var(--muted);flex:1;line-height:1.5;">
-            手机 → 开发者选项 → <b>无线调试</b> 开启即可被扫描；配对码在「使用配对码配对设备」页显示（约 30 秒有效）
-          </span>
         </div>
+        <div class="sendWarn">手机 → 开发者选项 → <b>无线调试</b> 开启即可被扫描；配对码在「使用配对码配对设备」页显示（约 30 秒有效）</div>
         <div id="wifiScanList" class="devList" style="margin-top:10px;"></div>
         <div id="wifiScanMsg" class="msg"></div>
       </div>
