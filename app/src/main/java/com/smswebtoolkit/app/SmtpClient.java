@@ -153,13 +153,13 @@ final class SmtpClient {
                 .append("?=\r\n");
         m.append("MIME-Version: 1.0\r\n");
         m.append("Content-Type: text/plain; charset=UTF-8\r\n");
-        m.append("Content-Transfer-Encoding: 8bit\r\n");
+        // 正文用 base64：命令流按 ISO-8859-1 写出，非 ASCII 字节会被替换成问号；
+        // base64 全 ASCII 无损，且 MimeEncoder 自动按 76 字符换行
+        m.append("Content-Transfer-Encoding: base64\r\n");
         m.append("Date: ").append(new java.util.Date().toString()).append("\r\n");
         m.append("\r\n");
-        for (String line : body.split("\r\n|\r|\n", -1)) {
-            if (line.startsWith(".")) line = "." + line;   // 点转义
-            m.append(line).append("\r\n");
-        }
+        m.append(Base64.getMimeEncoder().encodeToString(
+                body.getBytes(java.nio.charset.StandardCharsets.UTF_8))).append("\r\n");
         return m.toString();
     }
 }
