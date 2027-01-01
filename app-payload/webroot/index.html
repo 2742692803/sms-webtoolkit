@@ -398,7 +398,12 @@ function escapeHtml(s) {
 
 async function api(path, opts) {
   const full = path.startsWith('/api/') ? SAFE_ENTRY + path : path;
-  const r = await fetch(full, Object.assign({ credentials: 'same-origin' }, opts || {}));
+  let r;
+  try {
+    r = await fetch(full, Object.assign({ credentials: 'same-origin' }, opts || {}));
+  } catch (e) {
+    throw new Error('无法连接到服务（服务可能已停止、App 被系统冻结或网络不通），请确认 App 服务运行中后重试');
+  }
   let data = null;
   try { data = await r.json(); } catch (_) { data = { ok:false, error:'响应解析失败' }; }
   if (r.status === 401 && path !== '/api/login') {

@@ -38,6 +38,8 @@ import java.util.zip.ZipInputStream;
  * 不依赖 root 或命令行 content 工具。
  */
 public class AppHttpServer {
+    public static final String VERSION = "2.0.3";
+
     private final Context context;
     private final int port;
     private final File dataDir;
@@ -244,7 +246,8 @@ public class AppHttpServer {
             return serveIndex(hasPrefix);
         }
         if (path.equals("/api/auth/status") && req.method.equals("GET"))
-            return json("{\"ok\":true,\"authenticated\":" + session + "}");
+            return json("{\"ok\":true,\"authenticated\":" + session +
+                    ",\"version\":\"" + VERSION + "\"}");
         if (path.equals("/api/login") && req.method.equals("POST")) return doLogin(req);
         if (path.equals("/api/logout") && req.method.equals("POST")) {
             if (cookieTok != null) sessions.remove(cookieTok);
