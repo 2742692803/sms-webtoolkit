@@ -775,6 +775,48 @@ function sendSmsRoot(serial, number, text) {
   });
 }
 
+/**
+ * 无 root 发送：以 shell uid（adb shell）直接运行 SmsSender。
+ * shell 用户在 platform.xml 中被授予 SEND_SMS 权限，无需 su；
+ * 同样通过 Parcel 直调 isms 服务静默发送。
+ */
+function sendSmsShell(serial, number, text) {
+  return new Promise(async (resolve, reject) => {
+    try { await pushDex(serial); }
+    catch (e) { return reject(e); }
+
+    const cmd = `app_process -Djava.class.path=${REMOTE_DEX} /system/bin ` +
+                `com.example.smsdemo.SmsSender ${shellQuote(number)} ${shellQuote(text)}`;
+
+    let settled = false;
+    const watchdog = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('发送超时（20 秒），请检查设备连接'));
+    }, 25000);
+    watchdog.unref();
+
+    adbShell(serial, cmd, { timeout: 20000, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(watchdog);
+        const out = `${stdout || ''}${stderr || ''}`.trim();
+        if (err && !/\bOK\b/i.test(out)) {
+          return reject(new Error(`shell 发送失败: ${err.message}\n${out}`));
+        }
+        if (/ERROR/i.test(out)) {
+          if (/SecurityException|permission/i.test(out)) {
+            return reject(new Error('设备拒绝了 shell 发送短信（SecurityException），请改用 root 设备'));
+          }
+          return reject(new Error(`发送失败: ${out}`));
+        }
+        if (/\bOK\b/i.test(out)) return resolve(out);
+        reject(new Error(out || '发送失败'));
+      });
+  });
+}
+
 /* ================================================================== */
 /* HTTP 工具                                                           */
 /* ================================================================== */
@@ -1494,11 +1536,14 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { ok: false, error: '短信内容过长（最多 500 字）' });
       }
 
+      const useRoot = deviceUseRoot(session.device);
       try {
-        const result = await sendSmsRoot(session.device, number, text);
-        console.log(`[sms] 已发送 -> ${number}（设备 ${session.device}）`);
+        const result = useRoot
+          ? await sendSmsRoot(session.device, number, text)
+          : await sendSmsShell(session.device, number, text);
+        console.log(`[sms] 已发送 -> ${number}（设备 ${session.device}，${useRoot ? 'root' : 'shell'}）`);
         return sendJson(res, 200, {
-          ok: true, device: session.device, number, result
+          ok: true, device: session.device, number, result, mode: useRoot ? 'root' : 'shell'
         });
       } catch (e) {
         return sendJson(res, 500, { ok: false, error: e.message });

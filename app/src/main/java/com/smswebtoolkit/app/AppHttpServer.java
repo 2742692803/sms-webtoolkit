@@ -290,6 +290,7 @@ public class AppHttpServer {
         }
         if (path.equals("/api/sms") && req.method.equals("GET")) return doSms(req);
         if (path.equals("/api/conversation") && req.method.equals("GET")) return doConversation(req);
+        if (path.equals("/api/sms/send") && req.method.equals("POST")) return doSend(req);
         return response(404, "{\"ok\":false,\"error\":\"该接口在免 root 测试模式下未实现\"}");
     }
 
@@ -343,6 +344,8 @@ public class AppHttpServer {
                 "\r\nSet-Cookie: sms_session=" + tok +
                 "; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200\r\n\r\n"), r.body);
     }
+
+    private static final String ACTION_SMS_SENT = "com.smswebtoolkit.app.SMS_SENT";
 
     private static class SmsRow {
         final String id, address, body, date, read, type;
@@ -428,6 +431,87 @@ public class AppHttpServer {
         }
         return json("{\"ok\":true,\"count\":" + map.size() + ",\"limit\":" + limit +
                 ",\"device\":\"local\",\"items\":[" + items + "]}");
+    }
+
+    /** 普通应用权限发送短信：直接使用系统 SmsManager（需 SEND_SMS 运行时权限） */
+    private Resp doSend(Request req) {
+        String number = jsonString(req.body, "number");
+        String text = jsonString(req.body, "text");
+        if (number == null || number.trim().isEmpty())
+            return json("{\"ok\":false,\"error\":\"请填写收件人\"}");
+        number = number.trim();
+        if (text == null || text.isEmpty())
+            return json("{\"ok\":false,\"error\":\"请填写短信内容\"}");
+        if (text.length() > 500)
+            return json("{\"ok\":false,\"error\":\"短信内容过长（最多 500 字）\"}");
+        if (!number.matches("[0-9+\\-\\s]{5,25}"))
+            return json("{\"ok\":false,\"error\":\"收件人号码格式不正确\"}");
+        if (android.os.Build.VERSION.SDK_INT >= 23 && context.checkSelfPermission(
+                android.Manifest.permission.SEND_SMS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            return json("{\"ok\":false,\"error\":\"缺少发送短信权限，请在 App「🛡 权限」中授权\"}");
+
+        // 发送结果通过 sentIntent 广播同步等待（30 秒超时）
+        final String token = randomToken();
+        final int requestCode = (int) (System.currentTimeMillis() & 0x7fffffff);
+        android.content.Intent sent = new android.content.Intent(ACTION_SMS_SENT)
+                .putExtra("token", token);
+        int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                | android.app.PendingIntent.FLAG_ONE_SHOT;
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            flags |= android.app.PendingIntent.FLAG_MUTABLE;
+        }
+        android.app.PendingIntent sentIntent =
+                android.app.PendingIntent.getBroadcast(context, requestCode, sent, flags);
+
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        final int[] resultCode = { -1 };
+        final android.content.BroadcastReceiver receiver = new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, android.content.Intent i) {
+                if (!token.equals(i.getStringExtra("token"))) return;
+                resultCode[0] = getResultCode();
+                latch.countDown();
+            }
+        };
+        android.content.IntentFilter filter = new android.content.IntentFilter(ACTION_SMS_SENT);
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                context.registerReceiver(receiver, filter);
+            }
+        } catch (Exception e) {
+            return json("{\"ok\":false,\"error\":\"注册发送回调失败: " + e.getMessage() + "\"}");
+        }
+
+        try {
+            android.telephony.SmsManager.getDefault()
+                    .sendTextMessage(number, null, text, sentIntent, null);
+            boolean got = latch.await(30, java.util.concurrent.TimeUnit.SECONDS);
+            if (!got) {
+                return json("{\"ok\":true,\"result\":\"sent\",\"note\":\"已调用系统发送（30 秒内未收到回执，可能无 SIM 卡或运营商延迟）\"}");
+            }
+            int code = resultCode[0];
+            if (code == 0) {   // Activity.RESULT_OK（SmsManager 无 RESULT_ERROR_SUCCESS 常量，成功即 0）
+                return json("{\"ok\":true,\"result\":\"sent\"}");
+            }
+            String reason;
+            switch (code) {
+                case android.telephony.SmsManager.RESULT_ERROR_RADIO_OFF:    reason = "无线电已关闭"; break;
+                case android.telephony.SmsManager.RESULT_ERROR_NO_SERVICE:   reason = "无移动网络服务"; break;
+                case android.telephony.SmsManager.RESULT_ERROR_NULL_PDU:     reason = "PDU 构造失败"; break;
+                case android.telephony.SmsManager.RESULT_ERROR_GENERIC_FAILURE:
+                default:                                                     reason = "通用失败（回执码 " + code + "）"; break;
+            }
+            return json("{\"ok\":false,\"error\":\"发送失败：" + reason + "\"}");
+        } catch (IllegalArgumentException e) {
+            return json("{\"ok\":false,\"error\":\"发送参数被系统拒绝: " + e.getMessage() + "\"}");
+        } catch (Exception e) {
+            return json("{\"ok\":false,\"error\":\"发送失败: " + e.getMessage() + "\"}");
+        } finally {
+            try { context.unregisterReceiver(receiver); } catch (Exception ignored) {}
+        }
     }
 
     private Resp doConversation(Request req) {

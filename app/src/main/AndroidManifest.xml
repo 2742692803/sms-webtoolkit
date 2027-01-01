@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 免 root 模式用普通应用权限查询短信 -->
     <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- 免 root 模式直接用系统 SmsManager 发送短信 -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
     <!-- 首次启动申请加入电池优化白名单，保证守护进程常驻 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />

@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
     private static final int REQ_NOTIF_PERMISSION = 1003;
     private static final int REQ_OVERLAY_PERMISSION = 1004;
     private static final int REQ_PICK_ICON = 1005;
+    private static final int REQ_SEND_SMS_PERMISSION = 1006;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView statusView;
@@ -109,6 +110,11 @@ public class MainActivity extends Activity {
                         != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             req.add(android.Manifest.permission.READ_SMS);
         }
+        if (android.os.Build.VERSION.SDK_INT >= 23 &&
+                checkSelfPermission(android.Manifest.permission.SEND_SMS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            req.add(android.Manifest.permission.SEND_SMS);
+        }
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                         != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -135,13 +141,15 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_SMS_PERMISSION || requestCode == REQ_NOTIF_PERMISSION) {
+        if (requestCode == REQ_SMS_PERMISSION || requestCode == REQ_NOTIF_PERMISSION
+                || requestCode == REQ_SEND_SMS_PERMISSION) {
             refreshStatus();
             if (permDialog != null && permDialog.isShowing()) {
                 renderPermissionsDialog();
             } else if (requestCode == REQ_SMS_PERMISSION) {
                 requestBatteryOptimization();
             }
+            // SEND_SMS 授权后无需额外流程，仅刷新
         }
     }
 
@@ -492,6 +500,12 @@ public class MainActivity extends Activity {
 
     /* ==================== 权限检查与授权 ==================== */
 
+    private boolean hasSendSmsPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 23) return true;
+        return checkSelfPermission(android.Manifest.permission.SEND_SMS)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
     private boolean hasSmsPermission() {
         if (android.os.Build.VERSION.SDK_INT < 23) return true;
         return checkSelfPermission(android.Manifest.permission.READ_SMS)
@@ -555,6 +569,17 @@ public class MainActivity extends Activity {
                     }
                 }));
 
+        box.addView(permRow("发送短信（SEND_SMS）",
+                "免 root 模式直接用系统 SmsManager 发送短信（root 模式不需要）",
+                hasSendSmsPermission(), v -> {
+                    if (android.os.Build.VERSION.SDK_INT >= 23 &&
+                            checkSelfPermission(android.Manifest.permission.SEND_SMS)
+                                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{ android.Manifest.permission.SEND_SMS },
+                                REQ_SEND_SMS_PERMISSION);
+                    }
+                }));
+
         box.addView(permRow("悬浮窗（后台常驻）",
                 "免 root 模式下显示透明悬浮窗保持进程不被系统冻结（可在「⚙ 配置」开关）",
                 canDrawOverlays(), v -> {
@@ -576,6 +601,9 @@ public class MainActivity extends Activity {
             java.util.List<String> req = new java.util.ArrayList<>();
             if (!hasSmsPermission() && android.os.Build.VERSION.SDK_INT >= 23) {
                 req.add(android.Manifest.permission.READ_SMS);
+            }
+            if (!hasSendSmsPermission() && android.os.Build.VERSION.SDK_INT >= 23) {
+                req.add(android.Manifest.permission.SEND_SMS);
             }
             if (android.os.Build.VERSION.SDK_INT >= 33 &&
                     checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
