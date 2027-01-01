@@ -8,6 +8,7 @@
 - **发送短信**：主界面直接发送，采用 **root 静默方式**（su + `app_process` 直调 isms），绕过厂商对 `SmsManager` 的 hook
 - **多设备管理**（PC 版）：USB/模拟器 + TCP 远程设备，按会话切换
 - **root 模式开关**：查看与发送均可按需启用 root
+- **邮箱转发**（Android 安装版）：收到新短信自动通过 SMTP 发送到指定邮箱，支持 SSL/STARTTLS、关键词过滤与测试邮件（代码来源见下方「代码来源与致谢」）
 
 ## 两个版本
 
@@ -212,6 +213,12 @@ sms-viewer/
 - 短信按设备默认顺序返回（通常时间倒序），未做服务端排序
 - 关键词过滤在 Node 侧完成，全量数据先读入内存
 - 本地设备（USB/模拟器）不支持重命名，仅 TCP 设备可命名
+
+## 代码来源与致谢
+
+Android 安装版的 **邮箱转发功能**（`app/src/main/java/com/smswebtoolkit/app/SmtpClient.java`、`SmsForwardReceiver.java` 及相关配置界面）移植自开源项目 **[SmsForwarder（短信转发器）](https://github.com/pppscn/SmsForwarder)** 的邮箱转发设计与实现思路（作者 pppscn，BSD 许可）。原项目使用 Kotlin 与 javax.mail 生态，本项目中为满足纯 `javac` 无第三方依赖的构建方式，以纯 Java 重新实现了 SMTP 客户端（支持 SSL/STARTTLS、AUTH LOGIN、base64 正文编码）。
+
+感谢原项目对短信转发场景的开源贡献。
 
 ## 许可
 
