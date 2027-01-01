@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     private static final int REQ_OVERLAY_PERMISSION = 1004;
     private static final int REQ_PICK_ICON = 1005;
     private static final int REQ_SEND_SMS_PERMISSION = 1006;
+    private static final int REQ_RECV_SMS_PERMISSION = 1007;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView statusView;
@@ -117,6 +118,11 @@ public class MainActivity extends Activity {
                         != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             req.add(android.Manifest.permission.SEND_SMS);
         }
+        if (android.os.Build.VERSION.SDK_INT >= 23 &&
+                checkSelfPermission(android.Manifest.permission.RECEIVE_SMS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            req.add(android.Manifest.permission.RECEIVE_SMS);
+        }
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                         != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -144,7 +150,7 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_SMS_PERMISSION || requestCode == REQ_NOTIF_PERMISSION
-                || requestCode == REQ_SEND_SMS_PERMISSION) {
+                || requestCode == REQ_SEND_SMS_PERMISSION || requestCode == REQ_RECV_SMS_PERMISSION) {
             refreshStatus();
             if (permDialog != null && permDialog.isShowing()) {
                 renderPermissionsDialog();
@@ -340,6 +346,15 @@ public class MainActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(row5);
 
+        LinearLayout row6 = new LinearLayout(this);
+        row6.setOrientation(LinearLayout.HORIZONTAL);
+        row6.setGravity(Gravity.CENTER_VERTICAL);
+        row6.setPadding(0, dp(8), 0, 0);
+        Button btnEmailFwd = makeBtn("📧 邮箱转发（新短信自动发邮箱）", v -> showEmailForwardDialog());
+        row6.addView(btnEmailFwd, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(row6);
+
         content.addView(card, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -503,6 +518,12 @@ public class MainActivity extends Activity {
 
     /* ==================== 权限检查与授权 ==================== */
 
+    private boolean hasRecvSmsPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 23) return true;
+        return checkSelfPermission(android.Manifest.permission.RECEIVE_SMS)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
     private boolean hasSendSmsPermission() {
         if (android.os.Build.VERSION.SDK_INT < 23) return true;
         return checkSelfPermission(android.Manifest.permission.SEND_SMS)
@@ -572,6 +593,17 @@ public class MainActivity extends Activity {
                     }
                 }));
 
+        box.addView(permRow("接收短信（RECEIVE_SMS）",
+                "邮箱转发功能监听新短信广播必需（关闭转发可不授）",
+                hasRecvSmsPermission(), v -> {
+                    if (android.os.Build.VERSION.SDK_INT >= 23 &&
+                            checkSelfPermission(android.Manifest.permission.RECEIVE_SMS)
+                                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{ android.Manifest.permission.RECEIVE_SMS },
+                                REQ_RECV_SMS_PERMISSION);
+                    }
+                }));
+
         box.addView(permRow("发送短信（SEND_SMS）",
                 "免 root 模式直接用系统 SmsManager 发送短信（root 模式不需要）",
                 hasSendSmsPermission(), v -> {
@@ -607,6 +639,9 @@ public class MainActivity extends Activity {
             }
             if (!hasSendSmsPermission() && android.os.Build.VERSION.SDK_INT >= 23) {
                 req.add(android.Manifest.permission.SEND_SMS);
+            }
+            if (!hasRecvSmsPermission() && android.os.Build.VERSION.SDK_INT >= 23) {
+                req.add(android.Manifest.permission.RECEIVE_SMS);
             }
             if (android.os.Build.VERSION.SDK_INT >= 33 &&
                     checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -1184,6 +1219,163 @@ public class MainActivity extends Activity {
     }
 
     /* ==================== 配置面板 ==================== */
+
+    /* ==================== 邮箱转发配置 ==================== */
+
+    private AlertDialog emailFwdDialog = null;
+
+    private void showEmailForwardDialog() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(16), dp(8), dp(16), dp(8));
+
+        CheckBox cEnable = new CheckBox(this);
+        cEnable.setText("启用邮箱转发（收到新短信时发送到邮箱）");
+        cEnable.setChecked(prefs.getBoolean("email_fwd_enabled", false));
+        styleCheckBox(cEnable);
+
+        TextView tHost = label("SMTP 服务器（如 smtp.qq.com / smtp.163.com）");
+        EditText eHost = input(prefs.getString("email_fwd_host", "smtp.qq.com"));
+
+        TextView tPort = label("端口（SSL 直连常用 465，STARTTLS 用 587）");
+        EditText ePort = input(prefs.getString("email_fwd_port", "465"));
+        ePort.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+
+        CheckBox cSsl = new CheckBox(this);
+        cSsl.setText("SSL/TLS 直连（465 勾选；587 不勾选）");
+        cSsl.setChecked(prefs.getBoolean("email_fwd_ssl", true));
+        styleCheckBox(cSsl);
+
+        TextView tUser = label("邮箱账号（同时作为发件地址）");
+        EditText eUser = input(prefs.getString("email_fwd_user", ""));
+
+        TextView tPass = label("授权码/密码（QQ/163 邮箱需在邮箱设置里生成授权码）");
+        EditText ePass = input(prefs.getString("email_fwd_pass", ""));
+        ePass.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+
+        TextView tTo = label("收件人邮箱（多个用 ; 分隔）");
+        EditText eTo = input(prefs.getString("email_fwd_to", ""));
+
+        TextView tKw = label("关键词过滤（留空 = 转发全部短信）");
+        EditText eKw = input(prefs.getString("email_fwd_keyword", ""));
+
+        TextView tip = new TextView(this);
+        tip.setText("需要「🛡 权限」中授予接收短信（RECEIVE_SMS）。转发记录可在下方查看。");
+        tip.setTextSize(12);
+        tip.setTextColor(mutedColor);
+        tip.setPadding(0, dp(10), 0, dp(4));
+
+        form.addView(cEnable);
+        form.addView(tHost); form.addView(eHost);
+        form.addView(tPort); form.addView(ePort);
+        form.addView(cSsl);
+        form.addView(tUser); form.addView(eUser);
+        form.addView(tPass); form.addView(ePass);
+        form.addView(tTo); form.addView(eTo);
+        form.addView(tKw); form.addView(eKw);
+        form.addView(tip);
+        sv.addView(form);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("📧 邮箱转发")
+                .setView(sv)
+                .setPositiveButton("保存", (d, w) -> saveEmailForward(
+                        cEnable.isChecked(),
+                        eHost.getText().toString().trim(),
+                        ePort.getText().toString().trim(),
+                        cSsl.isChecked(),
+                        eUser.getText().toString().trim(),
+                        ePass.getText().toString(),
+                        eTo.getText().toString().trim(),
+                        eKw.getText().toString().trim()))
+                .setNegativeButton("取消", null)
+                .setNeutralButton("发送测试邮件", (d, w) -> saveEmailForward(
+                        cEnable.isChecked(),
+                        eHost.getText().toString().trim(),
+                        ePort.getText().toString().trim(),
+                        cSsl.isChecked(),
+                        eUser.getText().toString().trim(),
+                        ePass.getText().toString(),
+                        eTo.getText().toString().trim(),
+                        eKw.getText().toString().trim()))
+                .create();
+        styleDialog(dialog);
+        dialog.show();
+        // 中性按钮不关闭弹窗：重写点击逻辑
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            saveEmailForward(
+                    cEnable.isChecked(),
+                    eHost.getText().toString().trim(),
+                    ePort.getText().toString().trim(),
+                    cSsl.isChecked(),
+                    eUser.getText().toString().trim(),
+                    ePass.getText().toString(),
+                    eTo.getText().toString().trim(),
+                    eKw.getText().toString().trim());
+            sendTestEmail();
+        });
+        emailFwdDialog = dialog;
+    }
+
+    private void saveEmailForward(boolean enabled, String host, String portStr,
+                                  boolean ssl, String user, String pass,
+                                  String to, String keyword) {
+        int port;
+        try {
+            port = Integer.parseInt(portStr);
+        } catch (Exception e) {
+            toast("端口需为数字"); return;
+        }
+        if (port < 1 || port > 65535) { toast("端口需为 1–65535"); return; }
+        prefs.edit()
+                .putBoolean("email_fwd_enabled", enabled)
+                .putString("email_fwd_host", host)
+                .putString("email_fwd_port", String.valueOf(port))
+                .putBoolean("email_fwd_ssl", ssl)
+                .putString("email_fwd_user", user)
+                .putString("email_fwd_pass", pass)
+                .putString("email_fwd_to", to)
+                .putString("email_fwd_keyword", keyword)
+                .apply();
+        toast(enabled ? "邮箱转发已启用并保存" : "邮箱转发已关闭并保存");
+    }
+
+    private void sendTestEmail() {
+        String host = prefs.getString("email_fwd_host", "").trim();
+        String user = prefs.getString("email_fwd_user", "").trim();
+        String pass = prefs.getString("email_fwd_pass", "");
+        String to = prefs.getString("email_fwd_to", "").trim();
+        if (host.isEmpty() || user.isEmpty() || pass.isEmpty() || to.isEmpty()) {
+            toast("请先完整填写 SMTP 配置");
+            return;
+        }
+        setStatus("⏳ 发送测试邮件…");
+        new Thread(() -> {
+            String result;
+            try {
+                String dateStr = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+                        .format(new java.util.Date());
+                new SmtpClient(host,
+                        Integer.parseInt(prefs.getString("email_fwd_port", "465")),
+                        prefs.getBoolean("email_fwd_ssl", true),
+                        user, pass, user, to,
+                        "邮箱转发测试邮件",
+                        "这是一封测试邮件。\n收到即说明 SMTP 配置正确，新短信将自动转发到该邮箱。\n\n测试时间：" + dateStr)
+                        .send();
+                result = "OK";
+            } catch (Exception e) {
+                result = "FAIL: " + e.getMessage();
+            }
+            final String r = result;
+            ui.post(() -> {
+                if ("OK".equals(r)) toast("✅ 测试邮件已发送，请查收");
+                else toast("❌ 测试失败: " + r);
+                refreshStatus();
+            });
+        }, "sms-email-test").start();
+    }
 
     private void showConfigDialog() {
         ScrollView sv = new ScrollView(this);

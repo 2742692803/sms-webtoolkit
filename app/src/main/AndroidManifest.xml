@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <!-- 免 root 模式直接用系统 SmsManager 发送短信 -->
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- 邮箱转发：监听新短信到达广播 -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <!-- 首次启动申请加入电池优化白名单，保证守护进程常驻 -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -64,5 +66,14 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="local SMS web API server" />
         </service>
+        <!-- 邮箱转发：监听新短信（BROADCAST_SMS 保证只有系统 telephony 能触发） -->
+        <receiver
+            android:name=".SmsForwardReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>
