@@ -13,6 +13,7 @@
 const http = require('http');
 const { execFile } = require('child_process');
 const dgram = require('dgram');
+const net = require('net');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -587,6 +588,104 @@ async function wirelessScan() {
   return [...final.values()];
 }
 
+/* ---------------- 网段 TCP 扫描（按本机网卡网段探测） ---------------- */
+
+/** 取本机所有私有 IPv4 所在的 /24 网段（跳过回环 / 链路本地 / 非私有地址） */
+function localIpv4Subnets() {
+  const subnets = new Set();
+  for (const list of Object.values(os.networkInterfaces() || {})) {
+    for (const n of list || []) {
+      if (!n || (n.family !== 'IPv4' && n.family !== 4)) continue;
+      const ip = n.address;
+      if (ip.startsWith('127.') || ip.startsWith('169.254.')) continue;
+      const m = ip.match(/^(\d+)\.(\d+)\.(\d+)\.\d+$/);
+      if (!m) continue;
+      const a = +m[1], b = +m[2], c = +m[3];
+      const isPrivate = a === 10 ||
+        (a === 172 && b >= 16 && b <= 31) ||
+        (a === 192 && b === 168);
+      if (!isPrivate) continue;
+      subnets.add(`${a}.${b}.${c}`);
+    }
+  }
+  return [...subnets];
+}
+
+/** 解析端口参数："5555" / "5555,40000-40010" → 去重排序的端口数组 */
+function parsePorts(str) {
+  const ports = new Set();
+  for (const part of String(str || '5555').split(',')) {
+    const t = part.trim();
+    if (!t) continue;
+    let m = t.match(/^(\d+)-(\d+)$/);
+    if (m) {
+      const a = +m[1], b = +m[2];
+      if (a < 1 || b > 65535 || a > b) throw new Error(`端口范围不合法: ${t}`);
+      if (b - a + 1 > 5000) throw new Error(`端口范围过大（最多 5000 个）: ${t}`);
+      for (let p = a; p <= b; p++) ports.add(p);
+    } else {
+      m = t.match(/^\d+$/);
+      if (!m) throw new Error(`端口格式不正确: ${t}`);
+      const p = +t;
+      if (p < 1 || p > 65535) throw new Error(`端口需为 1–65535: ${t}`);
+      ports.add(p);
+    }
+  }
+  if (!ports.size) throw new Error('请至少填写一个端口');
+  return [...ports].sort((x, y) => x - y);
+}
+
+/** 单次 TCP connect 探测 */
+function tcpProbe(ip, port, timeout) {
+  return new Promise((resolve) => {
+    const sock = new net.Socket();
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      try { sock.destroy(); } catch (_) {}
+      resolve(ok);
+    };
+    sock.setTimeout(timeout);
+    sock.once('connect', () => finish(true));
+    sock.once('timeout', () => finish(false));
+    sock.once('error', () => finish(false));
+    try { sock.connect(port, ip); } catch (_) { finish(false); }
+  });
+}
+
+/**
+ * 并发扫描 /24 网段（每网段 1–254）× 端口列表。
+ * 网段来源：本机私有网卡 + extraSubnets（已连接 / 已保存设备的网段，
+ * 覆盖 NAT/WSL 下设备不在本机网卡网段的情况）。
+ * 返回 { found, subnets, probed }。任务总量上限 20000，超限报错。
+ */
+async function tcpScanSubnets(ports, extraSubnets) {
+  const subnets = [...new Set([...localIpv4Subnets(), ...(extraSubnets || [])])];
+  const tasks = [];
+  for (const s of subnets) {
+    for (let h = 1; h <= 254; h++) {
+      const ip = `${s}.${h}`;
+      for (const p of ports) tasks.push({ ip, port: p });
+    }
+  }
+  if (tasks.length > 20000) {
+    throw new Error(`扫描任务过大（${tasks.length} > 20000），请缩小端口范围`);
+  }
+  const found = [];
+  const CONCURRENCY = 400, TIMEOUT = 400;
+  let idx = 0;
+  const worker = async () => {
+    while (idx < tasks.length) {
+      const t = tasks[idx++];
+      if (await tcpProbe(t.ip, t.port, TIMEOUT)) found.push(t);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tasks.length) }, worker));
+  found.sort((x, y) => x.ip.localeCompare(y.ip) || x.port - y.port);
+  return { found, subnets, probed: tasks.length };
+}
+
 /** adb pair（无线调试配对码） */
 function adbPair(host, port, code) {
   return new Promise((resolve, reject) => {
@@ -1114,6 +1213,54 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/wireless/scan' && req.method === 'GET') {
       const services = await wirelessScan();
       return sendJson(res, 200, { ok: true, services });
+    }
+
+    // 按本机网卡网段直接扫描可用地址及端口（默认 5555，可用 ports 自定义）
+    if (p === '/api/wireless/tcpscan' && req.method === 'GET') {
+      let ports;
+      try {
+        ports = parsePorts(url.searchParams.get('ports'));
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, error: e.message });
+      }
+      // 额外网段：已保存的 TCP 设备 + adb 当前已连接的 TCP 设备
+      const extraSubnets = new Set();
+      const addHostNet = (h) => {
+        const m = String(h || '').match(/^(\d+\.\d+\.\d+)\.\d+$/);
+        if (m) {
+          const [a, b, c] = [+m[1], +m[2], +m[3]];
+          if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) {
+            extraSubnets.add(`${a}.${b}.${c}`);
+          }
+        }
+      };
+      for (const rec of DEVICE_STORE.devices) addHostNet(rec.host);
+      try {
+        for (const d of await adbDevices()) {
+          if (/:\d+$/.test(d.serial)) addHostNet(d.serial.split(':')[0]);
+        }
+      } catch (_) {}
+
+      let result;
+      try {
+        result = await tcpScanSubnets(ports, [...extraSubnets]);
+      } catch (e) {
+        return sendJson(res, 400, { ok: false, error: e.message });
+      }
+      // 排除本机自身地址
+      const selfIps = new Set();
+      for (const list of Object.values(os.networkInterfaces() || {})) {
+        for (const n of list || []) {
+          if (n && (n.family === 'IPv4' || n.family === 4)) selfIps.add(n.address);
+        }
+      }
+      const found = result.found.filter(f => !selfIps.has(f.ip));
+      return sendJson(res, 200, {
+        ok: true,
+        found,
+        subnets: result.subnets,
+        probed: result.probed
+      });
     }
 
     // 使用配对码配对设备；成功后自动尝试连接（mDNS 找连接端口）
