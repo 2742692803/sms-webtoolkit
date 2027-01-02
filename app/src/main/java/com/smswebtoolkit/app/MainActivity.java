@@ -260,7 +260,7 @@ public class MainActivity extends Activity {
                     RootResult r = execSuWithTimeout("id -u", 2500);
                     rootOk = (r.code == 0 && "0".equals(r.out.trim()));
                 }
-                if (isPortOpen()) { refreshStatus(); return; }
+                if (isPortOpen() || checkPort(300)) { refreshStatus(); return; }
                 setStatus("⏳ 自动启动服务…");
                 if (deployAndStart()) refreshStatus();
             } finally {
@@ -496,11 +496,13 @@ public class MainActivity extends Activity {
     /** 刷新状态文字与服务地址（端口探测必须在后台线程，避免 NetworkOnMainThreadException） */
     private void refreshStatus() {
         new Thread(() -> {
-            final boolean running = isPortOpen();
+            final boolean running = checkOurServiceOn(port, 300);
+            final boolean busy = !running && checkPort(200);
             final String mode = runCmd("cat " + dataDir() + "/query_mode 2>/dev/null").out.trim();
             ui.post(() -> {
                 statusView.setText(running
                         ? "✅ 服务运行中"
+                        : busy ? "⚠️ 端口 " + port + " 被其它程序占用"
                         : "⚠️ 服务未启动 · 点「启动」");
                 statusView.setTextColor(running ? okColor : warnColor);
                 infoView.setText("访问地址：" + (running ? webUrl() : "（服务未运行）") +
@@ -1508,25 +1510,39 @@ public class MainActivity extends Activity {
             toast("新密码至少 6 位");
             return;
         }
+        final int prevPort = port;
+        final boolean prevBindAll = bindAll;
         port = newPort;
         bindAll = bindAllVal;
-        prefs.edit()
-                .putString("port", String.valueOf(port))
-                .putBoolean("bind_all", bindAllVal)
-                .putBoolean("autostart", autostart)
-                .putBoolean("keep_alive_overlay", keepOverlay)
-                .putBoolean("hide_from_recents", hideRecents)
-                .putBoolean("auto_start_on_enter", autoStartOnEnter)
-                .apply();
-        applyRecentsVisibility();
-        if (!keepOverlay) {
-            ui.post(this::hideFloatingBall);
-        } else if (!useRoot() && appServer != null) {
-            ui.post(this::showFloatingBall);
-        }
-        refreshStatus();
 
         new Thread(() -> {
+            // 端口改成了其它程序正在监听的端口时，直接拒绝保存，避免写坏配置并停掉现有服务
+            if (newPort != prevPort && checkPortOn(newPort, 300)
+                    && !checkOurServiceOn(newPort, 300)) {
+                port = prevPort;
+                bindAll = prevBindAll;
+                setStatus("❌ 端口 " + newPort + " 已被其它程序占用");
+                ui.post(() -> toast("端口 " + newPort + " 已被其它程序占用，请更换端口"));
+                refreshStatus();
+                return;
+            }
+            prefs.edit()
+                    .putString("port", String.valueOf(port))
+                    .putBoolean("bind_all", bindAllVal)
+                    .putBoolean("autostart", autostart)
+                    .putBoolean("keep_alive_overlay", keepOverlay)
+                    .putBoolean("hide_from_recents", hideRecents)
+                    .putBoolean("auto_start_on_enter", autoStartOnEnter)
+                    .apply();
+            ui.post(() -> {
+                applyRecentsVisibility();
+                if (!keepOverlay) {
+                    hideFloatingBall();
+                } else if (!useRoot() && appServer != null) {
+                    showFloatingBall();
+                }
+                refreshStatus();
+            });
             String d = dataDir();
             StringBuilder cmd = new StringBuilder();
             cmd.append("mkdir -p ").append(d).append(" && ")
@@ -1576,7 +1592,12 @@ public class MainActivity extends Activity {
                 }
             }
             if (!waitForPort(8000)) {
-                setStatus("❌ 服务未监听 " + port + " 端口");
+                if (checkPort(300)) {
+                    setStatus("❌ 端口 " + port + " 被其它程序占用，服务未能启动");
+                    toast("端口 " + port + " 已被其它程序占用，请更换端口后重新保存");
+                } else {
+                    setStatus("❌ 服务未监听 " + port + " 端口");
+                }
                 return;
             }
             refreshStatus();
@@ -1694,6 +1715,12 @@ public class MainActivity extends Activity {
             }
             if (isPortOpen()) {
                 toast("服务已在运行");
+                refreshStatus();
+                return;
+            }
+            if (checkPort(300)) {
+                setStatus("⚠️ 端口 " + port + " 被其它程序占用");
+                toast("端口 " + port + " 已被其它程序占用，请到「⚙ 配置」更换端口");
                 refreshStatus();
                 return;
             }
@@ -1884,28 +1911,82 @@ public class MainActivity extends Activity {
         return i < 0 ? s.trim() : s.substring(0, i).trim();
     }
 
+    /** 端口上是否是本工具的服务（而非被其它程序占用） */
     private boolean isPortOpen() {
-        return checkPort(300);
+        return checkOurServiceOn(port, 300);
     }
 
     private boolean waitForPort(int timeoutMs) {
         long end = System.currentTimeMillis() + timeoutMs;
         while (System.currentTimeMillis() < end) {
-            if (checkPort(250)) return true;
+            if (checkOurServiceOn(port, 250)) return true;
             try { Thread.sleep(150); } catch (InterruptedException e) { break; }
         }
         return false;
     }
 
+    /** 仅判断 TCP 端口是否可连接（不区分监听者） */
     private boolean checkPort(int connectTimeoutMs) {
+        return checkPortOn(port, connectTimeoutMs);
+    }
+
+    private boolean checkPortOn(int p, int connectTimeoutMs) {
         Socket s = new Socket();
         try {
-            s.connect(new InetSocketAddress("127.0.0.1", port), connectTimeoutMs);
+            s.connect(new InetSocketAddress("127.0.0.1", p), connectTimeoutMs);
             return true;
         } catch (IOException ignored) {
             return false;
         } finally {
             try { s.close(); } catch (IOException ignored) {}
         }
+    }
+
+    /**
+     * 识别本服务：向指定端口发 GET /api/auth/status，
+     * root 与免 root 模式均会返回 {"ok":true,"authenticated":...}。
+     * 单纯 TCP 连通可能是其它程序占用端口，不能据此认为服务在运行。
+     */
+    private boolean checkOurServiceOn(int p, int timeoutMs) {
+        if (!checkPortOn(p, timeoutMs)) return false;
+        // 若配置了安全入口，未登录且不带前缀的 /api/auth/status 会返回纯文本 404，
+        // 因此需同时尝试带入口前缀的路径；入口来源可能是 prefs，也可能是数据目录 .entry
+        java.util.LinkedHashSet<String> paths = new java.util.LinkedHashSet<>();
+        paths.add("/api/auth/status");
+        String e1 = prefs.getString("entry", "").trim().replaceAll("^/+|/+$", "");
+        if (!e1.isEmpty() && e1.matches("[A-Za-z0-9_-]{3,64}")) paths.add("/" + e1 + "/api/auth/status");
+
+        for (int pass = 0; pass < 2; pass++) {
+          if (pass == 1) {
+            // 仅当前面未命中时才读数据目录 .entry（网页端改过入口时 prefs 可能未同步）
+            String e2 = runCmd("cat " + dataDir() + "/.entry 2>/dev/null").out.trim()
+                    .replaceAll("^/+|/+$", "");
+            if (!e2.isEmpty() && e2.matches("[A-Za-z0-9_-]{3,64}")) {
+                paths.add("/" + e2 + "/api/auth/status");
+            }
+          }
+          for (String path : paths) {
+            Socket s = new Socket();
+            try {
+                s.connect(new InetSocketAddress("127.0.0.1", p), timeoutMs);
+                s.setSoTimeout(timeoutMs);
+                java.io.OutputStream out = s.getOutputStream();
+                out.write(("GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+                        .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                out.flush();
+                BufferedReader br = new BufferedReader(
+                        new InputStreamReader(s.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null && sb.length() < 4096) sb.append(line);
+                String resp = sb.toString();
+                if (resp.contains("\"ok\":true") && resp.contains("\"authenticated\"")) return true;
+            } catch (Exception ignored) {
+            } finally {
+                try { s.close(); } catch (IOException ignored) {}
+            }
+          }
+        }
+        return false;
     }
 }
