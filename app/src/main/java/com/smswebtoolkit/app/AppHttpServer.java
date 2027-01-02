@@ -447,23 +447,49 @@ public class AppHttpServer {
                 ",\"device\":\"local\",\"items\":[" + items + "]}");
     }
 
+    /** 统一构造成功/失败 JSON，所有动态文本经 j() 转义，避免 ROM 异常消息破坏 JSON */
+    private Resp okResp(String extra) {
+        return json("{\"ok\":true" + extra + "}");
+    }
+    private Resp errResp(String msg) {
+        return json("{\"ok\":false,\"error\":" + j(msg == null ? "未知错误" : msg) + "}");
+    }
+
+    /** GSM 7bit 中需转义（占 2 septet）或标准表中不存在的字符 */
+    private static final String GSM_7BIT_UNSAFE = "^{}\\[\\]|~`";
+
+    /** 本地切分长短信（divideMessage() 在 ColorOS 17 等 ROM 上可能抛异常时的降级实现） */
+    private static java.util.ArrayList<String> splitLongSms(String message) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        if (message.isEmpty()) return out;
+        boolean gsm7 = true;
+        for (int i = 0; i < message.length(); i++) {
+            char c = message.charAt(i);
+            if (c > 0x7F || GSM_7BIT_UNSAFE.indexOf(c) >= 0) { gsm7 = false; break; }
+        }
+        int multi = gsm7 ? 153 : 67;
+        int pos = 0;
+        while (pos < message.length()) {
+            int e = Math.min(pos + multi, message.length());
+            out.add(message.substring(pos, e));
+            pos = e;
+        }
+        return out;
+    }
+
     /** 普通应用权限发送短信：直接使用系统 SmsManager（需 SEND_SMS 运行时权限） */
     private Resp doSend(Request req) {
         String number = jsonString(req.body, "number");
         String text = jsonString(req.body, "text");
-        if (number == null || number.trim().isEmpty())
-            return json("{\"ok\":false,\"error\":\"请填写收件人\"}");
+        if (number == null || number.trim().isEmpty()) return errResp("请填写收件人");
         number = number.trim();
-        if (text == null || text.isEmpty())
-            return json("{\"ok\":false,\"error\":\"请填写短信内容\"}");
-        if (text.length() > 500)
-            return json("{\"ok\":false,\"error\":\"短信内容过长（最多 500 字）\"}");
-        if (!number.matches("[0-9+\\-\\s]{5,25}"))
-            return json("{\"ok\":false,\"error\":\"收件人号码格式不正确\"}");
+        if (text == null || text.isEmpty()) return errResp("请填写短信内容");
+        if (text.length() > 500) return errResp("短信内容过长（最多 500 字）");
+        if (!number.matches("[0-9+\\-\\s]{5,25}")) return errResp("收件人号码格式不正确");
         if (android.os.Build.VERSION.SDK_INT >= 23 && context.checkSelfPermission(
                 android.Manifest.permission.SEND_SMS)
                 != android.content.pm.PackageManager.PERMISSION_GRANTED)
-            return json("{\"ok\":false,\"error\":\"缺少发送短信权限，请在 App「🛡 权限」中授权\"}");
+            return errResp("缺少发送短信权限，请在 App「🛡 权限」中授权");
 
         // 发送结果通过 sentIntent 广播同步等待（30 秒超时）
         final String token = randomToken();
@@ -481,7 +507,7 @@ public class AppHttpServer {
         try {
             sentIntent = android.app.PendingIntent.getBroadcast(context, requestCode, sent, flags);
         } catch (Exception e) {
-            return json("{\"ok\":false,\"error\":\"创建发送回执失败: " + e.getMessage() + "\"}");
+            return errResp("创建发送回执失败: " + e.getMessage());
         }
 
         final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
@@ -503,20 +529,36 @@ public class AppHttpServer {
                 context.registerReceiver(receiver, filter);
             }
         } catch (Exception e) {
-            return json("{\"ok\":false,\"error\":\"注册发送回调失败: " + e.getMessage() + "\"}");
+            return errResp("注册发送回调失败: " + e.getMessage());
         }
 
         try {
-            android.telephony.SmsManager.getDefault()
-                    .sendTextMessage(number, null, text, sentIntent, null);
+            android.telephony.SmsManager sm = android.telephony.SmsManager.getDefault();
+            // 长短信：divideMessage() 在 ColorOS 17 等 ROM 上会调用
+            // TelephonyManager.getGroupIdLevel1() 抛异常，失败时降级本地切分（借鉴 SmsForwarder）
+            java.util.ArrayList<String> parts;
+            try {
+                parts = sm.divideMessage(text);
+            } catch (Throwable t) {
+                parts = splitLongSms(text);
+            }
+            if (parts == null || parts.isEmpty()) parts = splitLongSms(text);
+            if (parts.size() > 1) {
+                java.util.ArrayList<android.app.PendingIntent> sentIntents =
+                        new java.util.ArrayList<>();
+                for (int i = 0; i < parts.size(); i++) sentIntents.add(sentIntent);
+                sm.sendMultipartTextMessage(number, null, parts, sentIntents, null);
+            } else {
+                sm.sendTextMessage(number, null, text, sentIntent, null);
+            }
             boolean got = latch.await(30, java.util.concurrent.TimeUnit.SECONDS);
             if (!got) {
-                return json("{\"ok\":true,\"result\":\"sent\",\"note\":\"已调用系统发送（30 秒内未收到回执，可能无 SIM 卡或运营商延迟）\"}");
+                return okResp(",\"result\":\"sent\",\"note\":\"已调用系统发送（30 秒内未收到回执，可能无 SIM 卡或运营商延迟）\"");
             }
             int code = resultCode[0];
             // 成功回执码 = Activity.RESULT_OK (-1)；0 不是标准成功码但个别 ROM 会用，一并接受
             if (code == android.app.Activity.RESULT_OK || code == 0) {
-                return json("{\"ok\":true,\"result\":\"sent\"}");
+                return okResp(",\"result\":\"sent\"");
             }
             String reason;
             switch (code) {
@@ -526,11 +568,9 @@ public class AppHttpServer {
                 case android.telephony.SmsManager.RESULT_ERROR_GENERIC_FAILURE:
                 default:                                                     reason = "通用失败（回执码 " + code + "）"; break;
             }
-            return json("{\"ok\":false,\"error\":\"发送失败：" + reason + "\"}");
-        } catch (IllegalArgumentException e) {
-            return json("{\"ok\":false,\"error\":\"发送参数被系统拒绝: " + e.getMessage() + "\"}");
-        } catch (Exception e) {
-            return json("{\"ok\":false,\"error\":\"发送失败: " + e.getMessage() + "\"}");
+            return errResp("发送失败：" + reason);
+        } catch (Throwable e) {
+            return errResp("发送失败: " + e.getClass().getSimpleName() + ": " + e.getMessage());
         } finally {
             try { context.unregisterReceiver(receiver); } catch (Exception ignored) {}
         }
@@ -699,7 +739,7 @@ public class AppHttpServer {
         while (m.find()) {
             if (key.equals(m.group(1))) {
                 return m.group(2).replace("\\\"", "\"").replace("\\\\", "\\")
-                        .replace("\\n", "\n").replace("\\t", "\t");
+                        .replace("\\n", "\n").replace("\\r", "\r").replace("\\t", "\t");
             }
         }
         return "";
