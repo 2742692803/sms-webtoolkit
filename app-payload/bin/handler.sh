@@ -306,17 +306,17 @@ if [ "$PATH_ONLY" = "/api/sms" ] && [ "$METHOD" = "GET" ]; then
 
   # 会话合并：按时间倒序排列（date 在第几列需确认），再交给 awk 取每个地址最新
   # content query 输出中 date= 在 read= 之前，用 sort 按 date 数值倒序
-  _raw=$(printf '%s\n' "$_raw" | awk '
+  _raw=$(feed_str "$_raw" | awk '
     /^Row:/ {
       d=""
       if (match($0, /dateMs=[0-9]+/)) d=substr($0,RSTART+7,RLENGTH-7)
       printf "%020s\t%s\n", d, $0
     }' | sort -r | cut -f2-)
 
-  _json=$(printf '%s\n' "$_raw" | sms_to_conv_json "$LIMIT" "$FILTER" "$KEYWORD")
+  _json=$(feed_str "$_raw" | sms_to_conv_json "$LIMIT" "$FILTER" "$KEYWORD")
   [ -z "$_json" ] && _json='[]'
 
-  _cnt=$(printf '%s' "$_json" | awk '{n=gsub(/\{"id"/,"&"); print n}')
+  _cnt=$(feed_str "$_json" | awk '{n=gsub(/\{"id"/,"&"); print n}')
   [ -z "$_cnt" ] && _cnt=0
 
   reply_json "200 OK" "{\"ok\":true,\"count\":${_cnt},\"limit\":${LIMIT},\"device\":\"local\",\"items\":${_json}}"
@@ -343,7 +343,7 @@ if [ "$PATH_ONLY" = "/api/conversation" ] && [ "$METHOD" = "GET" ]; then
 
   _raw=$(query_sms "" | format_dates_in_output)
   # 精确匹配地址（在 Row 行里匹配 address=xxx），并按时间正序
-  _filtered=$(printf '%s\n' "$_raw" | awk -v addr="$_addr" '
+  _filtered=$(feed_str "$_raw" | awk -v addr="$_addr" '
     /^Row:/ {
       if (match($0, /address=[^,]*/)) {
         a=substr($0,RSTART+8,RLENGTH-8)
@@ -355,9 +355,9 @@ if [ "$PATH_ONLY" = "/api/conversation" ] && [ "$METHOD" = "GET" ]; then
       }
     }' | sort | cut -f2-)
 
-  _json=$(printf '%s\n' "$_filtered" | sms_to_json 2000)
+  _json=$(feed_str "$_filtered" | sms_to_json 2000)
   [ -z "$_json" ] && _json='[]'
-  _cnt=$(printf '%s' "$_json" | awk '{n=gsub(/\{"id"/,"&"); print n}')
+  _cnt=$(feed_str "$_json" | awk '{n=gsub(/\{"id"/,"&"); print n}')
   [ -z "$_cnt" ] && _cnt=0
 
   reply_json "200 OK" "{\"ok\":true,\"count\":${_cnt},\"address\":\"$(json_esc "$_addr")\",\"device\":\"local\",\"items\":${_json}}"

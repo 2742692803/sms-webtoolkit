@@ -22,16 +22,41 @@ hdr() {
   printf 'Connection: close\r\n'
 }
 
+# 将大字符串经 here-doc 写到 stdout（不经 argv）。
+# Android /system/bin/printf 是独立可执行文件，单参数上限约 128KB；
+# 短信多的设备响应体或原始行会超过该上限，报 "Argument list too long"。
+# 用法：feed_str "$bigvar"（等同 printf '%s\n' "$bigvar"）
+feed_str() {
+  cat <<__SMS_WTK_FEED_$$__
+$1
+__SMS_WTK_FEED_$$__
+}
+
+# 响应体写入临时文件后输出，避免将大 body 作为外部 printf 参数
 reply_text() {
   hdr "$1" "text/plain; charset=utf-8"
-  printf 'Content-Length: %s\r\n\r\n' "$(printf '%s' "$2" | wc -c | tr -d ' ')"
-  printf '%s' "$2"
+  _rb_tmp="${TMPDIR:-${DATA_DIR:-/data/local/tmp}}/.sms-wtk-reply.$$"
+  cat > "$_rb_tmp" <<__SMS_WTK_FEED_$$__
+$2
+__SMS_WTK_FEED_$$__
+  _rb_len=$(( $(wc -c < "$_rb_tmp" | tr -d ' ') - 1 ))
+  [ "$_rb_len" -lt 0 ] && _rb_len=0
+  printf 'Content-Length: %s\r\n\r\n' "$_rb_len"
+  head -c "$_rb_len" "$_rb_tmp"
+  rm -f "$_rb_tmp" 2>/dev/null
 }
 
 reply_json() {
   hdr "$1" "application/json; charset=utf-8"
-  printf 'Content-Length: %s\r\n\r\n' "$(printf '%s' "$2" | wc -c | tr -d ' ')"
-  printf '%s' "$2"
+  _rb_tmp="${TMPDIR:-${DATA_DIR:-/data/local/tmp}}/.sms-wtk-reply.$$"
+  cat > "$_rb_tmp" <<__SMS_WTK_FEED_$$__
+$2
+__SMS_WTK_FEED_$$__
+  _rb_len=$(( $(wc -c < "$_rb_tmp" | tr -d ' ') - 1 ))
+  [ "$_rb_len" -lt 0 ] && _rb_len=0
+  printf 'Content-Length: %s\r\n\r\n' "$_rb_len"
+  head -c "$_rb_len" "$_rb_tmp"
+  rm -f "$_rb_tmp" 2>/dev/null
 }
 
 reply_html() {
@@ -176,7 +201,7 @@ drop_all_sessions() {
 # ---------- JSON 解析（取单个字符串/数字字段）----------
 json_get() {
   # $1=json $2=key
-  printf '%s' "$1" | awk -v key="$2" '
+  feed_str "$1" | awk -v key="$2" '
   BEGIN{ s=tolower(key); n=length(s); pat="\"" s "\"[ \t]*:[ \t]*\"" }
   {
     line=$0
