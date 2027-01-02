@@ -5,6 +5,7 @@ import android.net.Uri;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
@@ -124,17 +125,31 @@ public class AppHttpServer {
         Resp(String head, String body) { this.head = head; this.body = body; }
     }
 
+    /** 从同一字节流逐字节读取一行（ISO-8859-1），避免 BufferedReader 预读导致请求体错位 */
+    private static String readAsciiLine(java.io.InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        int b;
+        while ((b = in.read()) != -1) {
+            if (b == '\n') break;
+            if (b != '\r') baos.write(b);
+        }
+        if (b == -1 && baos.size() == 0) return null;
+        return baos.toString("ISO-8859-1");
+    }
+
     private void handle(Socket client) {
         final Socket sock = client;
         try {
-            BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
+            // 请求头与请求体必须从同一个 BufferedInputStream 读取：
+            // 用 BufferedReader 读头会预读缓冲掉部分 body 字节，导致随后按 Content-Length
+            // 读原始字节时永远读不满而超时
+            java.io.BufferedInputStream in = new java.io.BufferedInputStream(sock.getInputStream());
             OutputStream out = sock.getOutputStream();
             while (running) {
                 try {
                     sock.setSoTimeout(10000);
                 } catch (Exception ignored) { break; }
-                String line = reader.readLine();
+                String line = readAsciiLine(in);
                 if (line == null) break;
                 String[] parts = line.split(" ");
                 if (parts.length < 2) break;
@@ -152,7 +167,7 @@ public class AppHttpServer {
                 Map<String, String> headers = new HashMap<>();
                 int len = 0;
                 String h;
-                while ((h = reader.readLine()) != null) {
+                while ((h = readAsciiLine(in)) != null) {
                     if (h.isEmpty()) break;
                     int c = h.indexOf(':');
                     if (c > 0) {
@@ -166,14 +181,16 @@ public class AppHttpServer {
                 }
                 String body = "";
                 if (len > 0) {
-                    char[] buf = new char[len];
+                    // Content-Length 是字节数，必须按字节从底层流读取后再 UTF-8 解码；
+                    // 若按字符读 char[len]，含中文的请求体（字节数 > 字符数）会阻塞至超时
+                    byte[] buf = new byte[len];
                     int off = 0;
                     while (off < len) {
-                        int n = reader.read(buf, off, len - off);
+                        int n = in.read(buf, off, len - off);
                         if (n < 0) break;
                         off += n;
                     }
-                    body = new String(buf, 0, off);
+                    body = new String(buf, 0, off, StandardCharsets.UTF_8);
                 }
                 long t0 = System.currentTimeMillis();
                 Resp resp;
@@ -182,7 +199,7 @@ public class AppHttpServer {
                 } catch (Throwable t) {
                     // 任何路由异常都必须返回响应，否则浏览器只会看到连接中断（Failed to fetch）
                     log("ROUTE-ERR " + path + ": " + t);
-                    resp = response(500, "{\"ok\":false,\"error\":\"服务内部错误: " + j(String.valueOf(t)) + "\"}");
+                    resp = errResp("服务内部错误: " + t);
                 }
                 out.write(resp.head.getBytes(StandardCharsets.UTF_8));
                 out.write(resp.body.getBytes(StandardCharsets.UTF_8));
@@ -198,7 +215,7 @@ public class AppHttpServer {
             if (!msg.contains("Read timed out") && !msg.contains("Broken pipe")) log("ERR " + e);
             try {
                 OutputStream out = sock.getOutputStream();
-                Resp resp = response(500, "{\"ok\":false,\"error\":\"HTTP 服务异常: " + j(msg) + "\"}");
+                Resp resp = errResp("HTTP 服务异常: " + msg);
                 out.write(resp.head.getBytes(StandardCharsets.UTF_8));
                 out.write(resp.body.getBytes(StandardCharsets.UTF_8));
                 out.flush();
