@@ -1516,6 +1516,8 @@ public class MainActivity extends Activity {
         bindAll = bindAllVal;
 
         new Thread(() -> {
+            // 配置本身按旧端口判断服务原本是否运行；原本未运行时保存配置只写文件、不启动服务
+            final boolean wasRunning = checkOurServiceOn(prevPort, 300);
             // 端口改成了其它程序正在监听的端口时，直接拒绝保存，避免写坏配置并停掉现有服务
             if (newPort != prevPort && checkPortOn(newPort, 300)
                     && !checkOurServiceOn(newPort, 300)) {
@@ -1568,40 +1570,47 @@ public class MainActivity extends Activity {
                 cmd.append(" && rm -f ").append(AUTOSTART_SH);
             }
             if (useRoot()) {
-                // 必须先部署到 DATA_DIR 再从 DATA_DIR 启动：
-                // 若直接执行 App 私有目录的 payload/bin/start.sh，nc 的 MODDIR 会指向
-                // /data/user/0/.../files/payload，守护进程绑定在 App 私有目录上，
-                // 在 ColorOS 等 ROM 上容易随 App 被冻结/清理而守不住
+                // 始终先把 payload 部署到 DATA_DIR（保证脚本与页面为最新），
+                // 但只有服务原本就在运行时才重启它
                 String payload = new File(getFilesDir(), "payload").getAbsolutePath();
                 cmd.append(" && mkdir -p ").append(DATA_DIR)
                    .append(" && cp -r ").append(shellQuote(payload)).append("/. ").append(DATA_DIR).append("/")
-                   .append(" && chmod 755 ").append(DATA_DIR).append("/bin/*.sh")
-                   .append(" && sh ").append(STOP_SH)
-                   .append(" >/dev/null 2>&1; sh ").append(START_SH);
+                   .append(" && chmod 755 ").append(DATA_DIR).append("/bin/*.sh");
+                if (wasRunning) {
+                    cmd.append(" && sh ").append(STOP_SH)
+                       .append(" >/dev/null 2>&1; sh ").append(START_SH);
+                }
                 RootResult r = runCmd(cmd.toString());
-                if (r.code != 0 && !r.out.contains("已启动")) {
+                if (r.code != 0 && (wasRunning && !r.out.contains("已启动"))) {
                     setStatus("❌ 配置写入失败: " + firstLine(r.out));
                     return;
                 }
             } else {
                 // 免 root 模式绝不启动 nc 守护脚本，避免占用 8080 导致 AppHttpServer 绑定失败
                 runCmd(cmd.toString());
-                stopCurrentServiceSilently();
-                if (!startAppServer(new File(dataDir()))) {
-                    setStatus("❌ 无法监听 " + port + " 端口"); return;
+                if (wasRunning) {
+                    stopCurrentServiceSilently();
+                    if (!startAppServer(new File(dataDir()))) {
+                        setStatus("❌ 无法监听 " + port + " 端口"); return;
+                    }
                 }
             }
-            if (!waitForPort(8000)) {
-                if (checkPort(300)) {
-                    setStatus("❌ 端口 " + port + " 被其它程序占用，服务未能启动");
-                    toast("端口 " + port + " 已被其它程序占用，请更换端口后重新保存");
-                } else {
-                    setStatus("❌ 服务未监听 " + port + " 端口");
+            if (wasRunning) {
+                if (!waitForPort(8000)) {
+                    if (checkPort(300)) {
+                        setStatus("❌ 端口 " + port + " 被其它程序占用，服务未能启动");
+                        toast("端口 " + port + " 已被其它程序占用，请更换端口后重新保存");
+                    } else {
+                        setStatus("❌ 服务未监听 " + port + " 端口");
+                    }
+                    return;
                 }
-                return;
+                refreshStatus();
+                toast("配置已保存并生效");
+            } else {
+                refreshStatus();
+                toast("配置已保存（服务未运行，点「启动」后生效）");
             }
-            refreshStatus();
-            toast("配置已保存并生效");
         }, "sms-config").start();
     }
 
@@ -1659,15 +1668,19 @@ public class MainActivity extends Activity {
                 setStatus("❌ 安全入口更新失败: " + firstLine(r.out));
                 return;
             }
-            if (!useRoot()) {
-                stopCurrentServiceSilently();
-                if (!startAppServer(new File(dataDir()))) {
-                    setStatus("❌ 无法监听 " + port + " 端口"); return;
+            // 服务原本未运行时不启动服务；入口文件每次请求都会重新读取，
+            // 下次启动即按新入口生效
+            if (checkOurServiceOn(port, 300)) {
+                if (!useRoot()) {
+                    stopCurrentServiceSilently();
+                    if (!startAppServer(new File(dataDir()))) {
+                        setStatus("❌ 无法监听 " + port + " 端口"); return;
+                    }
                 }
-            }
-            if (!waitForPort(8000)) {
-                setStatus("❌ 服务未监听 " + port + " 端口");
-                return;
+                if (!waitForPort(8000)) {
+                    setStatus("❌ 服务未监听 " + port + " 端口");
+                    return;
+                }
             }
             refreshStatus();
             toast(entryVal.isEmpty() ? "✅ 安全入口已关闭" : "✅ 安全入口已设为 /" + entryVal);
