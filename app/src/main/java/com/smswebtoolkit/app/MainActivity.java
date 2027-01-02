@@ -1552,9 +1552,16 @@ public class MainActivity extends Activity {
                 cmd.append(" && rm -f ").append(AUTOSTART_SH);
             }
             if (useRoot()) {
+                // 必须先部署到 DATA_DIR 再从 DATA_DIR 启动：
+                // 若直接执行 App 私有目录的 payload/bin/start.sh，nc 的 MODDIR 会指向
+                // /data/user/0/.../files/payload，守护进程绑定在 App 私有目录上，
+                // 在 ColorOS 等 ROM 上容易随 App 被冻结/清理而守不住
                 String payload = new File(getFilesDir(), "payload").getAbsolutePath();
-                cmd.append(" && sh ").append(shellQuote(payload + "/bin/stop.sh"))
-                   .append(" >/dev/null 2>&1; sh ").append(shellQuote(payload + "/bin/start.sh"));
+                cmd.append(" && mkdir -p ").append(DATA_DIR)
+                   .append(" && cp -r ").append(shellQuote(payload)).append("/. ").append(DATA_DIR).append("/")
+                   .append(" && chmod 755 ").append(DATA_DIR).append("/bin/*.sh")
+                   .append(" && sh ").append(STOP_SH)
+                   .append(" >/dev/null 2>&1; sh ").append(START_SH);
                 RootResult r = runCmd(cmd.toString());
                 if (r.code != 0 && !r.out.contains("已启动")) {
                     setStatus("❌ 配置写入失败: " + firstLine(r.out));
